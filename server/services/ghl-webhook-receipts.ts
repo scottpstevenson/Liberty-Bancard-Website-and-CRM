@@ -213,7 +213,16 @@ export function ghlWebhookReceiptMiddleware(fixedEventType?: string) {
       console.error("[GHL Webhook] Receipt storage failed — refusing so the sender retries:", (error as Error).message);
       return res.status(503).json({ received: false, error: "receipt_unavailable" });
     }
-    if (claim.decision === "duplicate_applied") return res.json({ received: true, duplicate: true });
+    if (claim.decision === "duplicate_applied") {
+      try {
+        const { honorRepeatedStop } = await import("./ghl-inbound-effects");
+        await honorRepeatedStop(req.body);
+      } catch (error) {
+        console.error("[GHL Webhook] A repeated STOP could not be saved — refusing so the sender retries:", (error as Error).message);
+        return res.status(503).json({ received: false, error: "stop_not_saved" });
+      }
+      return res.json({ received: true, duplicate: true });
+    }
     if (claim.decision === "in_flight") return res.status(409).json({ received: false, error: "delivery_in_progress" });
     if (claim.decision === "collision") return res.status(409).json({ received: false, error: "occurrence_payload_conflict" });
 

@@ -121,12 +121,8 @@ const UNCHANGED_REJECTED_IDENTITY_SQL = `p.state = 'terminal' AND p.terminal_rea
   AND p.component_receipts ->> '${REJECTED_IDENTITY_FINGERPRINT_KEY}' IS NOT NULL
   AND p.component_receipts ->> '${REJECTED_IDENTITY_FINGERPRINT_KEY}' = (SELECT ${IDENTITY_FINGERPRINT_SQL("rc")} FROM contacts rc WHERE rc.id = p.contact_id)`;
 
-/** The only producer entry point for GHL contact projections. Safe inside a caller's transaction. */
-export async function enqueueContactProjection(
-  executor: SqlExecutor,
-  input: { contactId: number; sourceKind: string },
-): Promise<EnqueueOutcome> {
-  const contactId = input.contactId;
+/** The export decision for one contact, read only. */
+async function readExportDecision(executor: SqlExecutor, contactId: number) {
   const facts = rowsOf(await executor.execute(sql`
     SELECT c.record_class, (c.archived_at IS NOT NULL) AS archived, (c.ghl_contact_id IS NOT NULL) AS has_ghl,
            EXISTS (SELECT 1 FROM contact_provider_projections f
@@ -139,15 +135,29 @@ export async function enqueueContactProjection(
             ORDER BY (o.authority_version IS NOT NULL) DESC, o.created_at DESC LIMIT 1) AS open_disposition
     FROM contacts c WHERE c.id = ${contactId}
   `))[0];
-  if (!facts) return { action: "not_exported", disposition: "closed", reason: "contact_missing" };
-  const hasEvidence = facts.evidence === true || facts.in_scope === true;
-  const { disposition, reason } = classifyExportDisposition({
+  if (!facts) return { disposition: "closed" as ExportDisposition, reason: "contact_missing", hasEvidence: false };
+  const decision = classifyExportDisposition({
     recordClass: facts.record_class, archived: facts.archived === true,
     hasGhlContactId: facts.has_ghl === true, localOnlyFence: facts.fence === true,
     currentIntakeEvidence: facts.evidence === true,
     existingPopulation: facts.in_scope === true,
     existingOpenDisposition: (facts.open_disposition ?? null) as ExportDisposition | null,
   });
+  return { ...decision, hasEvidence: facts.evidence === true || facts.in_scope === true };
+}
+
+/** Whether this contact may be created or updated in GHL. For a send that needs the contact there first. */
+export async function mayExportContact(executor: SqlExecutor, contactId: number): Promise<boolean> {
+  return EXPORTABLE_DISPOSITIONS.includes((await readExportDecision(executor, contactId)).disposition);
+}
+
+/** The only producer entry point for GHL contact projections. Safe inside a caller's transaction. */
+export async function enqueueContactProjection(
+  executor: SqlExecutor,
+  input: { contactId: number; sourceKind: string },
+): Promise<EnqueueOutcome> {
+  const contactId = input.contactId;
+  const { disposition, reason, hasEvidence } = await readExportDecision(executor, contactId);
   // Held rows are recorded (visible, never exported); work that must never exist is not recorded at all.
   if (!EXPORTABLE_DISPOSITIONS.includes(disposition) && disposition !== "historical_hold") {
     return { action: "not_exported", disposition, reason };

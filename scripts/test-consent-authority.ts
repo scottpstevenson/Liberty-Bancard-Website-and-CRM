@@ -118,7 +118,7 @@ async function main() {
   try {
     await db.execute(sql`UPDATE consent_audit_logs SET source = 'tampered' WHERE id = ${canonicalRows[0].id}`);
   } catch (error: any) {
-    appendOnlyRejected = error?.code === "42501";
+    appendOnlyRejected = (error?.cause?.code ?? error?.code) === "42501";
   }
   assert(appendOnlyRejected, "runtime SQL cannot update canonical consent evidence");
 
@@ -603,7 +603,7 @@ async function main() {
     .from(consentAuditLogs)
     .where(and(
       eq(consentAuditLogs.eventNamespace, "ghl_inbound_message"),
-      sql`${consentAuditLogs.eventKey} LIKE ${`${noIdHandlerContact.id}:sms:activity:%`}`,
+      sql`${consentAuditLogs.eventKey} LIKE ${`${noIdHandlerContact.id}:sms:%`}`,
     ));
   const handlerChannelStates = await db.select({
     channel: consentSubjectChannelStates.channel,
@@ -625,8 +625,8 @@ async function main() {
     ))
     .limit(1);
   const stateFor = (channel: string) => handlerChannelStates.find((row) => row.channel === channel)?.state;
-  assert(noIdHandlerEvents.length === 4 && new Set(noIdHandlerEvents.map((row) => row.eventKey)).size === 4,
-    "two identical no-ID GHL STOP deliveries use distinct persisted activity occurrences");
+  assert(noIdHandlerEvents.length === 2,
+    `two identical no-ID GHL STOP deliveries are one STOP per channel (saw ${noIdHandlerEvents.length})`);
   assert(
     stateFor("sms") === "withdrawn" &&
     stateFor("automated_phone") === "withdrawn" &&
@@ -635,6 +635,44 @@ async function main() {
     handlerGlobalSuppression?.suppressed !== true,
     "GHL SMS STOP withdraws SMS and automated phone without creating email or global DNC suppression",
   );
+
+  // STOP, then a new yes, then the same STOP again with no message id: the last word is STOP, at both doors.
+  const smsState = async () => (await db.select({ state: consentSubjectChannelStates.permissionState })
+    .from(consentSubjectChannelStates)
+    .innerJoin(consentSubjects, eq(consentSubjects.id, consentSubjectChannelStates.subjectId))
+    .where(and(eq(consentSubjects.subjectType, "contact"), eq(consentSubjects.subjectRecordId, noIdHandlerContact.id),
+      eq(consentSubjectChannelStates.channel, "sms"))))[0]?.state;
+  const sayYes = (key: string) => applyConsentCommand({
+    subject: { type: "contact", id: noIdHandlerContact.id }, kind: "opt_in", channel: "sms", purpose: "outreach",
+    eventNamespace: "bt04_test", eventKey: `${noIdHandlerContact.id}:${key}`, source: "bt04_test", evidence: { test: true },
+  });
+  const plainStop = { type: "SMS", direction: "inbound", contactId: noIdHandlerGhlId, body: "STOP" };
+  await sayYes("yes-1");
+  assert(await smsState() === "permitted", "a new yes after STOP allows texts again");
+  await handleGhlWebhook(plainStop);
+  assert(await smsState() === "withdrawn", "an identical no-ID STOP after a new yes stops texts again");
+  const { default: express } = await import("express");
+  const { ghlWebhookReceiptMiddleware } = await import("../server/services/ghl-webhook-receipts");
+  const door = express();
+  let handled = 0;
+  door.post("/message-received", express.json(), ghlWebhookReceiptMiddleware("message-received"), async (req, res) => {
+    handled++;
+    await handleGhlWebhook(req.body);
+    res.json({ received: true });
+  });
+  const server = door.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const deliver = async (body: unknown) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/message-received`,
+    { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) })).status;
+  await deliver(plainStop);
+  await sayYes("yes-2");
+  assert(await deliver(plainStop) === 200 && handled === 1 && await smsState() === "withdrawn",
+    "a STOP the webhook treats as a repeat still stops texts after a new yes");
+  await deliver({ ...plainStop, body: "Sounds good" });
+  await sayYes("yes-3");
+  await deliver({ ...plainStop, body: "Sounds good" });
+  assert(await smsState() === "permitted", "a repeated ordinary message changes nothing");
+  await new Promise((resolve) => server.close(resolve));
 
   const nativeDndContact = await createContact("ghl-native-sms-dnd");
   const nativeDndGhlId = `bt04-native-dnd-${nativeDndContact.id}`;

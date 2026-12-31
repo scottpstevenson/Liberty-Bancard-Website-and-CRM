@@ -18,6 +18,7 @@ const S = { ...LEAD_FOLLOWUP_DEFAULTS, enabled: true, enabledAt: "2026-12-01T00:
 eq(LEAD_FOLLOWUP_DEFAULTS.enabled, false, "off by default");
 eq(LEAD_FOLLOWUP_DEFAULTS.textsEnabled, false, "texts are off by default");
 eq(LEAD_FOLLOWUP_DEFAULTS.backupUserId, null, "no backup is invented");
+eq(LEAD_FOLLOWUP_DEFAULTS.testOnly, false, "no test is running by default");
 for (const bad of [undefined, null, "x", { enabled: "yes" }, { enabled: true }, { enabled: true, enabledAt: "never" }]) {
   eq(parseLeadFollowupSettings(bad).enabled, false, `unusable settings stay off: ${JSON.stringify(bad)}`);
 }

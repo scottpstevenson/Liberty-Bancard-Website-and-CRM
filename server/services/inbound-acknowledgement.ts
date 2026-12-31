@@ -349,8 +349,10 @@ export async function prepareAcknowledgement(effectId: string): Promise<AckRow |
   let firstName: string | null = null;
   let businessName: string | null = null;
   let currentEmail: string | null = null;
+  let phone: string | null = null;
   if (row.contactId && !contactless) {
-    const [c] = await db.select({ email: contacts.email, firstName: contacts.firstName, companyName: contacts.companyName }).from(contacts).where(eq(contacts.id, row.contactId)).limit(1);
+    const [c] = await db.select({ email: contacts.email, firstName: contacts.firstName, companyName: contacts.companyName, phone: contacts.phone }).from(contacts).where(eq(contacts.id, row.contactId)).limit(1);
+    phone = c?.phone ?? null;
     currentEmail = c?.email?.trim().toLowerCase() || null;
     firstName = c?.firstName ?? null;
     businessName = c?.companyName ?? null;
@@ -371,7 +373,7 @@ export async function prepareAcknowledgement(effectId: string): Promise<AckRow |
   }
   // With lead follow-up switched on, a new lead gets a personal first email here instead of the plain receipt.
   const { personalFirstEmail } = await import("./lead-followup");
-  const personal = contactless ? null : await personalFirstEmail({ ...row, firstName, businessName, statementReceived: !!row.protectedObjectRef });
+  const personal = contactless ? null : await personalFirstEmail({ ...row, email, phone, firstName, businessName, statementReceived: !!row.protectedObjectRef });
   const content = personal ? { ...personal, templateKey }
     : await buildAckContent({ sourceClass: row.sourceClass, sourceType: row.sourceType, requestId: row.requestId, firstName });
   const [created] = await db.insert(inboundAcknowledgements).values({

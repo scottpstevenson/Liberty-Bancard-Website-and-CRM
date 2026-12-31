@@ -52,7 +52,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
     onSuccess: async (_r, body) => {
       await queryClient.invalidateQueries({ queryKey: KEY });
       setEdited({});
-      toast({ title: body.enabled ? "Lead follow-up saved. It is on for new leads" : "Lead follow-up saved. It is off" });
+      toast({ title: !body.enabled ? "Lead follow-up saved. It is off" : body.testOnly ? "Lead follow-up saved. It is on for your test only" : "Lead follow-up saved. It is on for new leads" });
     },
     onError: (e: Error) => toast({ title: "Lead follow-up was not saved", description: humanErrorMessage(e, "Try again."), variant: "destructive" }),
   });
@@ -80,7 +80,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
         <div className="flex items-center gap-2">
           <MessagesSquare className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
           <CardTitle className="text-base">Lead follow-up</CardTitle>
-          {data && <Badge variant={data.settings.enabled ? "default" : "secondary"} className="text-xs" data-testid="badge-lead-followup">{data.settings.enabled ? "On" : "Off"}</Badge>}
+          {data && <Badge variant={data.settings.enabled ? "default" : "secondary"} className="text-xs" data-testid="badge-lead-followup">{!data.settings.enabled ? "Off" : data.settings.testOnly ? "Test only" : "On"}</Badge>}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -103,6 +103,16 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
                   <legend className="sr-only">What is sent</legend>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-on" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v === true })} data-testid="checkbox-lead-followup" /><Label htmlFor="lf-on">Follow up with new website and Meta leads</Label></div>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-text" checked={form.textsEnabled} onCheckedChange={(v) => set({ textsEnabled: v === true })} /><Label htmlFor="lf-text">Also text leads who agreed to texts</Label></div>
+                  <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-test" checked={form.testOnly} onCheckedChange={(v) => set({ testOnly: v === true })} data-testid="checkbox-lead-followup-test" /><Label htmlFor="lf-test">Test it on one person only</Label></div>
+                  {form.testOnly && (
+                    <div className="space-y-4 rounded-md border p-4" data-testid="lead-followup-test">
+                      <p id="lf-test-help" className="text-sm text-muted-foreground">Only a form sent with this email address and phone number gets the follow-up, and those messages are real. Everyone else gets the usual confirmation email. Fill in the form with a normal name and business name. Forms marked as a test are skipped.</p>
+                      <div className="space-y-4">
+                        <div className="space-y-1"><Label htmlFor="lf-test-email">Test email address</Label><Input id="lf-test-email" type="email" required aria-describedby="lf-test-help" value={form.testEmail ?? ""} onChange={(e) => set({ testEmail: e.target.value || null })} /></div>
+                        <div className="space-y-1"><Label htmlFor="lf-test-phone">Test phone number</Label><Input id="lf-test-phone" type="tel" required aria-describedby="lf-test-help" value={form.testPhone ?? ""} onChange={(e) => set({ testPhone: e.target.value || null })} /></div>
+                      </div>
+                    </div>
+                  )}
                 </fieldset>
                 <fieldset>
                   <legend className="text-sm font-medium">Working days</legend>
