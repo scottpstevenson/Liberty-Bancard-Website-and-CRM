@@ -1,25 +1,39 @@
 /**
- * The small optional "text me" checkbox at the end of a Facebook or Instagram form (Meta calls it a custom disclaimer).
- * The live form must use exactly these words, because they are kept as proof of what the person agreed to. Changing them
- * needs a new version and a new Meta form.
+ * The two small optional boxes at the end of a Facebook or Instagram form: automated texts, and telling Meta how the lead
+ * went. Meta gives a form one title and one block of text for all its boxes, so both explanations sit together, but each
+ * box is a separate permission. The live form must use exactly these words, because they are kept as proof of what the
+ * person agreed to. Changing them needs a new version and a new Meta form.
  */
-export const META_TEXT_NOTICE = {
-  version: "meta-text-checkbox-v1",
-  title: "Text updates",
-  body: "Optional automated texts from Liberty Bancard about your quote. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help.",
-  checkbox: "Text me about my quote",
+export const META_CHOICES = {
+  version: "liberty-meta-choices-v1",
+  title: "Optional choices",
+  body: [
+    "Texts: I agree to receive automated text messages from Liberty Bancard about my quote. Consent is optional and is not required to purchase. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. SMS Terms: libertybancard.com/sms-terms",
+    "Help us improve our advertising: With your permission, Liberty Bancard may share your Meta lead ID, whether we spoke or confirmed your interest, the time and an event ID with Meta to measure and improve our ads. We exclude financial details and documents. You can request a quote either way. To withdraw, email privacy@libertybancard.com.",
+  ].join("\n\n"),
+  texts: "Text me about my quote",
+  ads: "I agree to these updates being shared with Meta.",
 } as const;
 
 const tidy = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : null);
 
-/** The checkbox's key on a form, or null unless the form is active, ours, and shows our exact words with the box optional and unticked. */
+/** The key of each box, or null unless the notice shows exactly our words and our two boxes, both optional and unticked. */
+export function metaChoiceKeys(notice: unknown): { texts: string; ads: string } | null {
+  const n = notice as { title?: unknown; body?: { text?: unknown }; checkboxes?: unknown } | null | undefined;
+  if (!n || tidy(n.title) !== META_CHOICES.title || tidy(n.body?.text) !== tidy(META_CHOICES.body) || !Array.isArray(n.checkboxes) || n.checkboxes.length !== 2) return null;
+  const key = (words: string) => {
+    const box = (n.checkboxes as Array<{ key?: unknown; text?: unknown; is_required?: unknown; is_checked_by_default?: unknown } | null>).find((b) => tidy(b?.text) === words);
+    return box && box.is_required === false && box.is_checked_by_default === false && typeof box.key === "string" ? box.key : "";
+  };
+  const texts = key(META_CHOICES.texts), ads = key(META_CHOICES.ads);
+  return texts && ads && texts !== ads ? { texts, ads } : null;
+}
+
+/** The text box's key on a form, or null unless the form is active, ours, and shows exactly our notice. */
 export function metaTextCheckboxKey(form: unknown, formId: string, pageId: string): string | null {
-  const f = form as { id?: unknown; page_id?: unknown; status?: unknown; legal_content?: { custom_disclaimer?: { title?: unknown; body?: { text?: unknown }; checkboxes?: unknown } } } | null;
-  const notice = f?.legal_content?.custom_disclaimer;
-  if (!f || f.id !== formId || f.page_id !== pageId || f.status !== "ACTIVE" || !notice || !Array.isArray(notice.checkboxes)) return null;
-  if (tidy(notice.title) !== META_TEXT_NOTICE.title || tidy(notice.body?.text) !== META_TEXT_NOTICE.body || notice.checkboxes.length !== 1) return null;
-  const box = notice.checkboxes[0] as { key?: unknown; text?: unknown; is_required?: unknown; is_checked_by_default?: unknown };
-  return tidy(box.text) === META_TEXT_NOTICE.checkbox && box.is_required === false && box.is_checked_by_default === false && typeof box.key === "string" && box.key ? box.key : null;
+  const f = form as { id?: unknown; page_id?: unknown; status?: unknown; legal_content?: { custom_disclaimer?: unknown } } | null;
+  if (!f || f.id !== formId || f.page_id !== pageId || f.status !== "ACTIVE") return null;
+  return metaChoiceKeys(f.legal_content?.custom_disclaimer)?.texts ?? null;
 }
 
 const phone10 = (v: unknown) => String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");

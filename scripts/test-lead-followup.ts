@@ -300,7 +300,7 @@ try {
 
   // The checkbox, read from Meta during a real pass (fake Meta, fake texting).
   await cleanup();
-  const { META_TEXT_NOTICE } = await import("../shared/meta-text-permission");
+  const { choicesFixture } = await import("./meta-form-fixture");
   const metaTexter = async (leadId: string, phone: string) => {
     const l = await makeLead(0.001, { source: "general_inquiry", phone });
     await q(`UPDATE inbound_requests SET caller_scope='provider:liberty-meta', attribution_refs=$2 WHERE id=$1`, [l.requestId,
@@ -316,9 +316,8 @@ try {
     eq(init?.method, "GET", "Meta is only ever read");
     if (path === "210003") return new Response("{}", { status: 500 });
     return Response.json(path === "100001"
-      ? { id: path, page_id: "655096924355180", status: "ACTIVE", legal_content: { custom_disclaimer: { title: META_TEXT_NOTICE.title, body: { text: META_TEXT_NOTICE.body },
-        checkboxes: [{ key: "text_me", text: META_TEXT_NOTICE.checkbox, is_required: false, is_checked_by_default: false }] } } }
-      : { id: path, form_id: "100001", created_time: tickedAt, custom_disclaimer_responses: [{ checkbox_key: "text_me", is_checked: path === "210001" ? "1" : "" }],
+      ? choicesFixture(path, tickedAt, "text_me", "share")
+      : { id: path, form_id: "100001", created_time: tickedAt, custom_disclaimer_responses: [{ checkbox_key: "text_me", is_checked: path === "210001" ? "1" : "" }, { checkbox_key: "share", is_checked: path === "210001" ? "" : "1" }],
         field_data: [{ name: "phone_number", values: [`+1305555018${path.slice(-1)}`] }] });
   }) as typeof fetch;
   const textOn = { ...input, textsEnabled: true, enabledAt: ago(40).toISOString() };

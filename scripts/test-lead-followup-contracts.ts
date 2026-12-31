@@ -6,7 +6,7 @@ import {
   parseLeadFollowupSettings, safeBusinessName, safeFirstName, stepMessage, stopReason, textWindowOpen,
   leadFollowupInputSchema, type LeadFacts, type LeadMessageInput,
 } from "../shared/lead-followup";
-import { META_TEXT_NOTICE, metaTextAnswer, metaTextCheckboxKey } from "../shared/meta-text-permission";
+import { META_CHOICES, metaTextAnswer, metaTextCheckboxKey } from "../shared/meta-text-permission";
 
 let checks = 0;
 const ok = (v: unknown, m: string) => { assert.ok(v, m); checks++; };
@@ -197,12 +197,13 @@ ok(alertMessage({ ...alert, to: "owner", hasBackup: false }).body.includes("you'
 ok(alertMessage({ ...alert, to: "owner", hasBackup: true }).body.includes("the backup person is told"), "with a backup, the owner is told that");
 
 // ── The "text me" checkbox on a Facebook or Instagram form: only a plain tick by this person on our exact form
-const box = { key: "text_me", text: META_TEXT_NOTICE.checkbox, is_required: false, is_checked_by_default: false };
+const box = { key: "text_me", text: META_CHOICES.texts, is_required: false, is_checked_by_default: false };
+const adsBox = { ...box, key: "share", text: META_CHOICES.ads };
 const metaForm = (patch: object = {}, notice: object = {}, b: object = {}) => ({ id: "100001", page_id: "7", status: "ACTIVE",
-  legal_content: { custom_disclaimer: { title: META_TEXT_NOTICE.title, body: { text: META_TEXT_NOTICE.body }, checkboxes: [{ ...box, ...b }], ...notice } }, ...patch });
+  legal_content: { custom_disclaimer: { title: META_CHOICES.title, body: { text: META_CHOICES.body }, checkboxes: [{ ...box, ...b }, adsBox], ...notice } }, ...patch });
 eq(metaTextCheckboxKey(metaForm(), "100001", "7"), "text_me", "our exact checkbox is recognized");
 for (const bad of [null, {}, metaForm({ id: "2" }), metaForm({ page_id: "8" }), metaForm({ status: "ARCHIVED" }), metaForm({ legal_content: undefined }), metaForm({}, { title: "Other" }),
-  metaForm({}, { body: { text: "Other" } }), metaForm({}, { checkboxes: [] }), metaForm({}, { checkboxes: [box, box] }), metaForm({}, {}, { is_required: true }),
+  metaForm({}, { body: { text: "Other" } }), metaForm({}, { checkboxes: [] }), metaForm({}, { checkboxes: [box, box] }), metaForm({}, { checkboxes: [box] }), metaForm({}, { checkboxes: [box, adsBox, adsBox] }), metaForm({}, {}, { key: "share" }), metaForm({}, {}, { is_required: true }),
   metaForm({}, {}, { is_checked_by_default: true }), metaForm({}, {}, { text: "I agree" }), metaForm({}, {}, { key: "" })]) {
   eq(metaTextCheckboxKey(bad, "100001", "7"), null, `not our checkbox: ${JSON.stringify(bad)?.slice(0, 80)}`);
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assertGraphRead, formFixture } from "./meta-form-fixture";
+import { assertGraphRead, choicesFixture, formFixture } from "./meta-form-fixture";
 import { libertyLocation } from "../server/services/meta-lead-history";
 
 export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Response>, extra:object) {
@@ -98,21 +98,23 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
     assert.equal((await review(pool,ids[0],{actor:"meta-reviewer",action:"revoke"}))?.automation?.stopped,true);
     const key="liberty_meta_measurement_v1";
     const from=new Date(+requests[0].source_received_at-60000).toISOString();
-    process.env.META_CRM_PERMISSION_FORMS=JSON.stringify(copies.map(form=>({form,key,from,version:"liberty-meta-measurement-v1"})));
+    process.env.META_CRM_PERMISSION_FORMS=JSON.stringify(copies.map((form,i)=>({form,key,from,
+      version:i===2?"liberty-meta-choices-v1":"liberty-meta-measurement-v1"})));
     process.env.META_CRM_LEADS_READ_TOKEN="fixture";
     const seenForms:string[]=[],seen:number[]=[];
     const read:typeof fetch=async(uri,init)=>{
       const id=assertGraphRead(uri,init,"fixture",copies);
       if(copies.includes(id)){
         seenForms.push(id);
-        return Response.json(formFixture(id,from,key));
+        // The third form also asks about texts. That answer must not affect ad reporting.
+        return Response.json(id===copies[2]?choicesFixture(id,from,"text_me",key):formFixture(id,from,key));
       }
       const i=Number(id)-800000;
       assert.ok(seenForms.includes(copies[i]));
       seen.push(i);
       return Response.json({id,form_id:copies[i],created_time:new Date(+requests[i].source_received_at-1000).toISOString(),
         field_data:[{name:"phone_number",values:[people[i].phone]},{name:"email",values:[people[i].email]}],
-        custom_disclaimer_responses:[{checkbox_key:key,is_checked:i===1?"":"1"}]});
+        custom_disclaimer_responses:[...(i===2?[{checkbox_key:"text_me",is_checked:""}]:[]),{checkbox_key:key,is_checked:i===1?"":"1"}]});
     };
     await scanPermissions(pool,read);
     await scanPermissions(pool,read);

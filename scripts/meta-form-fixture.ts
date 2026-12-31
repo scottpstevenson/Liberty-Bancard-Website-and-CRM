@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { META_CHOICES } from "../shared/meta-text-permission";
 
 export function formFixture(id:string,created_time:string,key:string) {
   return {
@@ -9,6 +10,15 @@ export function formFixture(id:string,created_time:string,key:string) {
       checkboxes:[{key,text:"I agree to these updates being shared with Meta.",is_required:false,is_checked_by_default:false}],
     }},
   };
+}
+
+/** The combined form: one notice, one optional box for texts and one for ad reporting. */
+export function choicesFixture(id:string,created_time:string,textKey:string,adsKey:string) {
+  const box={is_required:false,is_checked_by_default:false};
+  return {...formFixture(id,created_time,adsKey),legal_content:{custom_disclaimer:{
+    title:META_CHOICES.title,body:{text:META_CHOICES.body},
+    checkboxes:[{...box,key:textKey,text:META_CHOICES.texts},{...box,key:adsKey,text:META_CHOICES.ads}],
+  }}};
 }
 
 export function assertGraphRead(uri:Parameters<typeof fetch>[0],init:RequestInit|undefined,token:string,forms:string[]) {

@@ -3,11 +3,12 @@
  * Look-ups only (GET), with the read-only lead credential the CRM already uses. Forms are listed in LIBERTY_META_TEXT_FORMS
  * (form ids separated by commas); with none listed, or no credential, nothing is read and nobody is texted.
  */
-import { META_TEXT_NOTICE, metaTextAnswer, metaTextCheckboxKey } from "@shared/meta-text-permission";
+import { META_CHOICES, metaTextAnswer, metaTextCheckboxKey } from "@shared/meta-text-permission";
 import { pool } from "../db";
 import { applyConsentCommand, disclosureHash } from "./consent-authority";
 import { libertyPage } from "./meta-direct-form";
 
+const SHOWN = `${META_CHOICES.title}\n\n${META_CHOICES.body}\n\n[ ] ${META_CHOICES.texts}`;
 const GRAPH = "https://graph.facebook.com/v25.0/";
 /** The first text waits this long for Meta's answer. After that the lead carries on by email. */
 const WAIT_MS = 30 * 60_000;
@@ -21,8 +22,8 @@ export async function recordMetaTextPermission(i: { contactId: number; requestId
     subject: { type: "contact", id: i.contactId }, kind: "opt_in", channel: "sms", purpose: "outreach", effectiveAt: i.at,
     eventNamespace: "public_form", eventKey: `meta_text:${i.requestId}`, source: "meta_instant_form",
     evidence: {
-      submissionId: i.requestId, formId: i.formId, leadId: i.leadId, consentedPhone: i.phone, disclosureVersion: META_TEXT_NOTICE.version,
-      disclosureText: `${META_TEXT_NOTICE.body} ${META_TEXT_NOTICE.checkbox}`, disclosureHash: disclosureHash(`${META_TEXT_NOTICE.body} ${META_TEXT_NOTICE.checkbox}`),
+      submissionId: i.requestId, formId: i.formId, leadId: i.leadId, consentedPhone: i.phone, disclosureVersion: META_CHOICES.version,
+      disclosureText: SHOWN, disclosureHash: disclosureHash(SHOWN),
     },
   });
 }

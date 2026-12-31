@@ -1570,6 +1570,12 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure functions and source assertions only; no database, queue, network, or provider transport",
   },
   {
+    name: "Facebook and Instagram form permissions (texts and ad reporting read separately)",
+    script: "scripts/test-meta-direct-form.ts",
+    capability: "deterministic-static",
+    providerDenial: "injected fake Meta reads only; no database, queue, network, or provider transport",
+  },
+  {
     name: "Lead follow-up wording and timing contract",
     script: "scripts/test-lead-followup-contracts.ts",
     capability: "deterministic-static",
