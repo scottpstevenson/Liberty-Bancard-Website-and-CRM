@@ -9,7 +9,7 @@
  * Requested acknowledgements, appointment reminders, case notices and one-to-one staff replies are not marketing. They
  * must not call this module and are never counted. An attempt whose outcome is unknown is counted.
  *
- * A person is the contact plus any other contact saved with the same email address.
+ * A person is the contact plus any other contact saved with the same email address, whatever its capitals or spaces.
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -57,10 +57,10 @@ async function lockPerson(tx: Tx, contactId: number): Promise<number[]> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(contactId).toString()}::bigint)`);
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('marketing-touch:' || lower(btrim(email)), 0))
     FROM contacts WHERE id = ${contactId} AND btrim(coalesce(email, '')) <> ''`);
-  // Two exact lookups keep the ordinary email index usable. Saved addresses are normally lower case.
-  const result = await tx.execute(sql`SELECT DISTINCT other.id FROM contacts own JOIN contacts other
-      ON other.id = own.id OR (btrim(coalesce(own.email, '')) <> '' AND other.email IN (own.email, lower(btrim(own.email))))
-    WHERE own.id = ${contactId}`);
+  // The address is compared the same way it is locked above.
+  const result = await tx.execute(sql`SELECT id FROM contacts WHERE id = ${contactId}
+    UNION SELECT other.id FROM contacts own JOIN contacts other ON lower(btrim(other.email)) = lower(btrim(own.email))
+    WHERE own.id = ${contactId} AND btrim(own.email) <> ''`);
   const ids = (result.rows as Array<{ id: number }>).map((r) => Number(r.id));
   if (!ids.length) throw new Error(`Marketing limit: contact ${contactId} not found`);
   return ids;

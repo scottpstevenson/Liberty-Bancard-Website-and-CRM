@@ -67,6 +67,8 @@ export interface LeadRecord {
   requestId: string; contactId: number; submittedEmail: string | null; sourceType: string; phone: string | null; ghlContactId: string | null;
   timeZone: string | null; lastName: string | null; assignedTo: string | null;
   facts: LeadFacts; message: LeadMessageInput;
+  /** Where this lead sits in the list. The time is kept exactly as stored. */
+  position: { at: string; id: string };
   /** Effect keys refused recently; they wait before another try. */
   coolingUntil: number;
   waitingSince: Date | null; waitingKind: "reply" | "call_request"; waitingChannel: string | null;
@@ -74,15 +76,27 @@ export interface LeadRecord {
 
 const sourceList = sql.join(LEAD_FOLLOWUP_SOURCES.map((s) => sql`${s}`), sql`, `);
 const stageList = sql.join(UNTOUCHED_STAGES.map((s) => sql`${s}`), sql`, `);
+const fromMeta = sql`(coalesce(r.caller_scope,'')='provider:liberty-meta' OR coalesce(r.attribution_refs->'attribution'->>'landingPage','') LIKE 'meta:instant-form/%')`;
+const PAGE_SIZE = 500;
 const rowsOf = (r: unknown) => (r as { rows: any[] }).rows;
 const date = (v: unknown) => (v ? new Date(v as string) : null);
 export const stepEffectKey = (requestId: string, step: string, channel: string) => `lead_followup:${requestId}:${step}:${channel}`;
 
-/** Everything the rules need for the leads in scope. `ignoreKey` leaves out the receipt of the message being checked. */
-export async function readLeads(settings: LeadFollowupSettings, opts: { requestId?: string; days?: number; now: Date; ignoreKey?: string }): Promise<LeadRecord[]> {
+/** Every lead in scope, oldest first, one page at a time, so a long list never hides the newest leads. */
+export async function* leadPages(settings: LeadFollowupSettings, opts: { days?: number; now: Date }): AsyncGenerator<LeadRecord[]> {
+  for (let after: LeadRecord["position"] | undefined; ;) {
+    const page = await readLeads(settings, { ...opts, after });
+    if (page.length) yield page;
+    if (page.length < PAGE_SIZE) return;
+    after = page[page.length - 1].position;
+  }
+}
+
+/** Everything the rules need for one page of the leads in scope. `ignoreKey` leaves out the receipt of the message being checked. */
+export async function readLeads(settings: LeadFollowupSettings, opts: { requestId?: string; days?: number; now: Date; ignoreKey?: string; after?: LeadRecord["position"] }): Promise<LeadRecord[]> {
   const { now } = opts;
   const rows = rowsOf(await db.execute(sql`
-    SELECT r.id::text AS request_id, r.contact_id, r.source_type, r.submitted_email, r.source_received_at, r.attribution_refs,
+    SELECT r.id::text AS request_id, r.contact_id, r.source_type, r.submitted_email, r.source_received_at, r.source_received_at::text AS position_at, r.attribution_refs,
       r.protected_object_ref IS NOT NULL AS statement_received, r.assigned_to,
       c.first_name, c.last_name, c.company_name, c.phone, c.ghl_contact_id, c.state, c.city, c.timezone, lower(btrim(c.email)) AS contact_email,
       (c.archived_at IS NOT NULL OR coalesce(c.do_not_contact,false) OR coalesce(c.do_not_auto_contact,false)
@@ -111,9 +125,10 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
       EXISTS (SELECT 1 FROM deals d WHERE (d.id=r.deal_id OR d.inbound_request_id=r.id) AND d.stage NOT IN (${stageList})) AS deal_moved_on,
       (EXISTS (SELECT 1 FROM website_lifecycle_admissions w WHERE w.contact_id=c.id AND w.state='active')
         OR EXISTS (SELECT 1 FROM sequence_enrollments q WHERE q.contact_id=c.id AND q.status='active')) AS other_lane,
-      EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.consent_type='express_written'
+      -- A Facebook or Instagram form has its own box, so only that box on this request counts: no tick, no text.
+      (NOT ${fromMeta} AND EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.consent_type='express_written'
           AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(c.phone,''),'\\D','','g'),10)
-          AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10)
+          AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10))
         -- The "text me" checkbox on a Facebook or Instagram form, ticked on this very request.
         OR EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.channel='sms' AND p.source='meta_instant_form'
           AND p.event_key='meta_text:'||r.id::text AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10
@@ -141,7 +156,8 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
     WHERE r.source_class='sales_request' AND (r.source_category||'|'||r.source_type) IN (${sourceList})
       AND r.source_received_at>=${settings.enabledAt ?? now.toISOString()}::timestamptz
       AND ${opts.requestId ? sql`r.id=${opts.requestId}::uuid` : sql`r.source_received_at>${now.toISOString()}::timestamptz-make_interval(days=>${opts.days ?? SERIES_DAYS})`}
-    ORDER BY r.source_received_at LIMIT 500`));
+      AND ${opts.after ? sql`(r.source_received_at,r.id)>(${opts.after.at}::timestamptz,${opts.after.id}::uuid)` : sql`true`}
+    ORDER BY r.source_received_at,r.id LIMIT ${PAGE_SIZE}`));
   if (!rows.length) return [];
   const { getTimezoneFromState } = await import("./sdr/voice-orchestrator");
   const replyCheckReady = await repliesAreRead(now);
@@ -172,7 +188,7 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
     ].filter((n) => +n.at > answeredAt).sort((a, b) => +a.at - +b.at);
     const need = row.booked ? undefined : needs[0];
     return {
-      requestId: row.request_id, contactId: Number(row.contact_id), submittedEmail: row.submitted_email?.trim().toLowerCase() || null,
+      requestId: row.request_id, position: { at: row.position_at, id: row.request_id }, contactId: Number(row.contact_id), submittedEmail: row.submitted_email?.trim().toLowerCase() || null,
       sourceType: row.source_type, phone: row.phone, ghlContactId: row.ghl_contact_id?.trim() || null, lastName: row.last_name, assignedTo: row.assigned_to,
       // An unknown zone stays unknown, so texts wait until it is daytime on both coasts.
       timeZone: row.timezone || (row.state ? getTimezoneFromState(row.state, row.city) : null),
@@ -403,9 +419,9 @@ async function raiseAlerts(lead: LeadRecord, now: Date, settings: LeadFollowupSe
   return sent;
 }
 
-export async function runLeadFollowupPass(overrides: Partial<LeadFollowupDeps> = {}): Promise<{ state: "off" | "held" | "ran"; sent: number; skipped: number; alerts: number; errors: number }> {
+export async function runLeadFollowupPass(overrides: Partial<LeadFollowupDeps> = {}): Promise<{ state: "off" | "held" | "ran"; sent: number; skipped: number; alerts: number; errors: number; unreadTextAnswers: number }> {
   const deps = { ...defaults, ...overrides };
-  const tally = { sent: 0, skipped: 0, alerts: 0, errors: 0 };
+  const tally = { sent: 0, skipped: 0, alerts: 0, errors: 0, unreadTextAnswers: 0 };
   if (crmChangesBlocked()) return { state: "held", ...tally };
   const settings = await getLeadFollowupSettings();
   if (!settings.enabled) return { state: "off", ...tally };
@@ -416,9 +432,12 @@ export async function runLeadFollowupPass(overrides: Partial<LeadFollowupDeps> =
   // Saved before the leads are read, so a fresh yes counts in this pass.
   let waitingOnMeta = new Set<string>();
   if (settings.textsEnabled) {
-    try { waitingOnMeta = await readMetaTextPermissions(now, deps.readMeta); } catch { tally.errors++; }
+    try {
+      const meta = await readMetaTextPermissions(now, deps.readMeta);
+      waitingOnMeta = meta.waiting; tally.unreadTextAnswers = meta.overdue;
+    } catch { tally.errors++; }
   }
-  for (const lead of await readLeads(settings, { now, days: ALERT_DAYS })) {
+  for await (const page of leadPages(settings, { now, days: ALERT_DAYS })) for (const lead of page) {
     try { tally.alerts += await raiseAlerts(lead, now, settings, deps); } catch { tally.errors++; }
     try {
       if (lead.coolingUntil > now.getTime()) continue;
@@ -476,7 +495,8 @@ export async function readLeadFollowupStatus(now = new Date()) {
   const { getAckCapability } = await import("./inbound-acknowledgement");
   const ack = await getAckCapability();
   const backupEmail = await activeStaffEmail({ id: settings.backupUserId });
-  const leads = settings.enabled ? await readLeads(settings, { now }) : [];
+  const leads: LeadRecord[] = [];
+  if (settings.enabled) for await (const page of leadPages(settings, { now })) leads.push(...page);
   return {
     settings, backupEmail,
     ready: {

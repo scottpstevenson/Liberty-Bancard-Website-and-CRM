@@ -5,8 +5,9 @@
  * it with the same access checks as every other document. Which application a file came in with is kept as an audit entry
  * written with the document, so no table changes are needed.
  *
- * An applicant proves who they are with the draft token already in their browser, or with a signed link that only opens
- * the upload page for one application. Neither can download a file: the applicant sees names and types only.
+ * Before submitting, an applicant proves who they are with the draft token already in their browser. Submitting ends that
+ * token; from then on only a signed link works, and it only opens the upload page for one application. Neither can
+ * download a file: the applicant sees names and types only.
  */
 import crypto from "node:crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -14,7 +15,7 @@ import { db } from "../db";
 import { storage } from "../storage";
 import { auditLogs, documents, merchantApplications, onboardingChecklistItems, protectedObjects } from "@shared/schema";
 import { MAX_APPLICATION_DOCUMENTS, merchantUploadType } from "@shared/merchant-upload";
-import { ConflictError, NotFoundError, ValidationError, verifyDraftTokenForReplay } from "./merchant-application-service";
+import { ConflictError, NotFoundError, ValidationError, verifyDraftToken } from "./merchant-application-service";
 import { putProtectedObject } from "./protected-object";
 
 export const DOCUMENT_LINK_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -57,13 +58,13 @@ export async function authorizeApplicationDocuments(applicationId: number, proof
   const [row] = await db.select().from(merchantApplications).where(eq(merchantApplications.id, applicationId)).limit(1);
   const allowed = !!row && (proof.link
     ? readApplicationDocumentLink(proof.link) === applicationId
-    : verifyDraftTokenForReplay(proof.draftToken ?? "", row));
+    : verifyDraftToken(proof.draftToken ?? "", row));
   if (!row || !allowed || !OPEN_STATUSES.has(String(row.status))) throw new NotFoundError();
   return row;
 }
 
-async function applicationDocumentIds(applicationId: number): Promise<number[]> {
-  const rows = await db.select({ details: auditLogs.details }).from(auditLogs)
+async function applicationDocumentIds(applicationId: number, executor: Pick<typeof db, "select"> = db): Promise<number[]> {
+  const rows = await executor.select({ details: auditLogs.details }).from(auditLogs)
     .where(and(eq(auditLogs.entityType, "merchant_application"), eq(auditLogs.entityId, applicationId), eq(auditLogs.action, ADDED)));
   return rows.map((r) => Number((r.details as { documentId?: unknown } | null)?.documentId)).filter((id) => Number.isInteger(id) && id > 0);
 }
@@ -84,16 +85,22 @@ export async function addApplicationDocument(
   const type = merchantUploadType(category);
   if (!type) throw new ValidationError("Choose what this file is.", "category");
   const fileName = file.fileName.replace(/[\u0000-\u001f\u007f\\/]/g, "_").slice(0, 180) || "document";
-  const held = await listApplicationDocuments(application.id);
-  // A retry after a lost reply sends the same file again.
-  if (held.some((d) => d.fileName === fileName && d.category === category)) return held;
-  if (held.length >= MAX_APPLICATION_DOCUMENTS) {
-    throw new ConflictError(`You can add up to ${MAX_APPLICATION_DOCUMENTS} files. Contact us if you need to add more.`, "too_many_documents");
-  }
-
-  // Held as internal until the application has a contact; attachApplicationDocuments then moves it to that contact.
-  const object = await putProtectedObject({ bytes: file.bytes, mimeType: file.mimeType, fileName, tenantScope: "internal" });
+  const checksum = crypto.createHash("sha256").update(file.bytes).digest("hex");
   await db.transaction(async (tx) => {
+    // One upload at a time per application, so files sent together cannot pass the limit or be stored twice.
+    const [current] = await tx.select({ status: merchantApplications.status }).from(merchantApplications)
+      .where(eq(merchantApplications.id, application.id)).for("update");
+    if (!current || !OPEN_STATUSES.has(String(current.status))) throw new NotFoundError();
+    const ids = await applicationDocumentIds(application.id, tx);
+    const held = ids.length === 0 ? [] : await tx.select({ category: documents.category, checksum: protectedObjects.checksumSha256 })
+      .from(documents).leftJoin(protectedObjects, sql`${protectedObjects.objectRef}::text = ${documents.storageKey}`).where(inArray(documents.id, ids));
+    // A retry after a lost reply sends the same file again. Only the same contents count: banks reuse file names every month.
+    if (held.some((d) => d.checksum === checksum && d.category === category)) return;
+    if (held.length >= MAX_APPLICATION_DOCUMENTS) {
+      throw new ConflictError(`You can add up to ${MAX_APPLICATION_DOCUMENTS} files. Contact us if you need to add more.`, "too_many_documents");
+    }
+    // Held as internal until the application has a contact; attachApplicationDocuments then moves it to that contact.
+    const object = await putProtectedObject({ bytes: file.bytes, mimeType: file.mimeType, fileName, tenantScope: "internal" }, tx);
     const [doc] = await tx.insert(documents).values({
       type, category: String(category), fileName, fileSize: file.bytes.length, mimeType: file.mimeType,
       uploadedBy: "Applicant", storageKey: object.objectRef, accessScope: "internal", status: "pending",

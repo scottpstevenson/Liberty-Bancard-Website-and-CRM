@@ -90,6 +90,27 @@ try {
   assert.equal(step(after, "showed").count - (step(before, "showed").count ?? 0), 1);
   const settled = (await sql("SELECT EXISTS(SELECT 1 FROM mid_daily_stats WHERE tx_count>0) AS kept"))[0].kept;
   if (!settled) assert.equal(step(after, "settled").count, null);
+  // Boarding counts only with a dated account assigned after the request. A merchant we already had is never a new win.
+  const board = async (name: string, assigned: string | null, processor = "payarc") => {
+    const [{ id }] = await sql("INSERT INTO contacts(phone,first_name,last_name,email,record_class) VALUES('8135550177',$1,'Fixture',$2,'production') RETURNING id", [name, `${name}-${tag}@example.test`]);
+    const mid = `mid-${name}-${tag}`;
+    const [{ id: deal }] = await sql("INSERT INTO deals(contact_id,mid,record_class) VALUES($1,$2,'production') RETURNING id", [id, mid]);
+    if (assigned) await sql("INSERT INTO merchant_mids(contact_id,deal_id,mid,processor_name,assigned_at) VALUES($1,$2,$3,$4,(now() AT TIME ZONE 'UTC')-$5::interval)", [id, deal, mid, processor, assigned]);
+    await request(id, "sales_request", "3 hours");
+    return { id, deal, mid };
+  };
+  const stats = (m: { id: number; deal: number; mid: string }, date: string) => sql("INSERT INTO mid_daily_stats(mid,deal_id,contact_id,date,volume,tx_count) VALUES($1,$2,$3,$4,100,2)", [m.mid, m.deal, m.id, date]);
+  const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
+  const { readLeadScorecard } = await import("../server/services/lead-scorecard");
+  const start = await readLeadScorecard(30), startCount = (key: string) => step(start, key).count ?? 0;
+  const won = await board("won", "1 hour"), old = await board("old", "400 days"), undated = await board("undated", null), found = await board("found", "1 hour", "Not recorded"), trading = await board("trading", "1 hour");
+  for (const m of [won, old, undated, found, trading]) await stats(m, day(1));
+  await stats(trading, day(-30));
+  const boarded = await readLeadScorecard(30);
+  assert.equal(boarded.leads - start.leads, 5);
+  assert.equal(step(boarded, "boarded").count - startCount("boarded"), 1, "only the account assigned after the request is boarded");
+  assert.equal(step(boarded, "settled").count - startCount("settled"), 1, "an existing merchant's settlements are not a new lead's");
+  assert.ok(Math.abs(step(boarded, "boarded").medianMinutes - 120) <= 2, "the time to boarding is known");
   assert.equal((await h.request("agent", "GET", "/api/analytics/lead-scorecard")).status, 403);
   assert.equal((await h.request("manager", "GET", "/api/analytics/lead-scorecard?days=7")).status, 400);
   assert.equal(h.externalCalls(), 0);

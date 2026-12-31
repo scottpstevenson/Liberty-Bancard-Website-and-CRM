@@ -287,7 +287,12 @@ try {
   const read = async (requestId: string) => (await lead.readLeads(on, { requestId, now: new Date() }))[0];
   eq((await read(metaLead.requestId)).message.answers, { meta: true, wants: "costs", takesPayments: "online", monthlyVolume: "$10,000 to $25,000", notTakingCards: false, provider: null }, "a Meta lead is included, with its answers");
   eq((await read(metaLead.requestId)).facts.canText, false, "a Meta lead has no text permission recorded");
-  const { recordMetaTextPermission } = await import("../server/services/meta-text-permission");
+  await q(`INSERT INTO consent_audit_logs(contact_id,channel,action,consented,consent_type,consented_phone) SELECT id,'sms','opt_in',true,'express_written',phone FROM contacts WHERE id=$1`, [metaLead.contactId]);
+  eq((await read(metaLead.requestId)).facts.canText, false, "an older written yes does not replace the box on the Meta form");
+  await q(`UPDATE inbound_requests SET attribution_refs='{}' WHERE id=$1`, [metaLead.requestId]);
+  eq((await read(metaLead.requestId)).facts.canText, true, "the same yes still counts for a website form");
+  await q(`UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1`, [metaLead.requestId, JSON.stringify(refs)]);
+  const { recordMetaTextPermission, readMetaTextPermissions } = await import("../server/services/meta-text-permission");
   const yes = await makeLead(0, { source: "general_inquiry", phone: "+13055550177" });
   const grant = { contactId: yes.contactId, requestId: yes.requestId, phone: "(305) 555-0177", formId: "100001", leadId: "200009", at: new Date() };
   await recordMetaTextPermission(grant); await recordMetaTextPermission(grant);
@@ -334,6 +339,21 @@ try {
   const asked = calls.length;
   await lead.runLeadFollowupPass({ readMeta: fakeMeta });
   eq(calls.slice(asked), ["210003"], "known answers are not asked for again");
+  // Twenty-five leads Meta will not show must not keep an older one from being read, or cost it its place.
+  const older = await metaTexter("220099", "+13055550189");
+  await q(`UPDATE inbound_requests SET source_received_at=now()-interval '20 minutes' WHERE id=$1`, [older.requestId]);
+  for (let i = 0; i < 25; i++) await metaTexter(String(220000 + i), `+1305556${String(1000 + i)}`);
+  const seen: string[] = [];
+  const stubborn = (async (url: unknown) => { const path = new URL(String(url)).pathname.split("/").pop()!; seen.push(path); return path === "220099"
+    ? Response.json({ id: path, form_id: "100001", created_time: new Date(Date.now() - 20 * 60_000).toISOString().replace(/\.\d+Z$/, "+0000"), field_data: [{ name: "phone_number", values: ["+13055550189"] }],
+        custom_disclaimer_responses: [{ checkbox_key: "text_me", is_checked: "1" }, { checkbox_key: "share", is_checked: "" }] })
+    : new Response("{}", { status: 500 }); }) as typeof fetch;
+  const pass1 = await readMetaTextPermissions(new Date(), stubborn);
+  eq([seen.length, seen.includes("220099"), pass1.waiting.has(older.requestId)], [20, false, true], "a lead not reached yet still waits for its answer");
+  await readMetaTextPermissions(new Date(Date.now() + 1000), stubborn);
+  ok(seen.includes("220099") && await allowed(older), "the next pass reaches it, and its tick counts");
+  const late = await readMetaTextPermissions(new Date(Date.now() + 40 * 60_000), stubborn);
+  eq([late.waiting.size, late.overdue], [0, 26], "answers still missing after the wait are reported to staff");
   delete process.env.LIBERTY_META_TEXT_FORMS; delete process.env.META_CRM_LEADS_READ_TOKEN;
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
   const f = await makeLead(0, { source: "free_analysis" });
@@ -346,7 +366,22 @@ try {
   eq((await read(f.requestId)).facts.canText, false, "but not at a different number");
 
   const status = await lead.readLeadFollowupStatus();
-  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 4, "status is readable");
+  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 30, "status is readable");
+
+  // More leads than one page holds: every one is read, once, and the newest is never missed.
+  await cleanup();
+  await q(`INSERT INTO inbound_requests(idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,source_received_at,contact_id,submitted_email,manifest_version,manifest_hash,lifecycle_state)
+    SELECT 'page-'||g,'page-'||g,md5('p'||g)||md5('p'||g),'website_form','estimate_form','sales_request','public','anonymous',now()-interval '10 days'+(g/3)*interval '1 second',$1,'page@example.test','inbound-v1',repeat('a',64),'accepted' FROM generate_series(1,1005) g`, [f.contactId]);
+  const newest = await makeLead(1.1);
+  await settle(newest.requestId, "text1");
+  const paged: string[] = [];
+  for await (const page of lead.leadPages(on, { now: new Date() })) paged.push(...page.map((l) => l.requestId));
+  const many = (await q(`SELECT id::text FROM inbound_requests WHERE idempotency_key LIKE 'page-%'`)).map((r) => r.id), once = new Set(paged);
+  eq([many.length, paged.length - once.size, [...many, newest.requestId].filter((id) => !once.has(id)).length], [1005, 0, 0], "long lists are read to the end without repeats");
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
+  const reached: string[] = [];
+  await lead.runLeadFollowupPass({ sendEmail: async (p) => { reached.push(p.inboundRequestId ?? ""); return { success: true, messageId: `page-${reached.length}` }; } });
+  ok(reached.includes(newest.requestId), "the newest lead gets its follow-up behind a thousand older ones");
   console.log(`${checks} lead follow-up database checks passed`);
   process.exit(0);
 } catch (error) {

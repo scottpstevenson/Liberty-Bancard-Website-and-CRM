@@ -44,6 +44,13 @@ try {
   assert.equal(await settleMarketingTouch(`${run}:${winner}`, "sent", { providerMessageId: "m1" }), true);
   assert.equal(await settleMarketingTouch(`${run}:${winner}`, "not_sent"), false, "a sent message cannot be reopened");
 
+  // The same mailbox saved twice, once in capitals or with a space, is still one person.
+  const lower = await contact(`twice-${run}@example.test`), upper = await contact(`Twice-${run}@EXAMPLE.test`), spaced = await contact(` twice-${run}@example.test`);
+  const twins = await Promise.all([send(lower, "t1"), send(upper, "t2"), send(spaced, "t3")]);
+  assert.equal(twins.filter((r) => r.allowed).length, 1, "duplicate contacts share one limit however the address was typed");
+  const blankA = await contact(""), blankB = await contact("");
+  assert.deepEqual([(await send(blankA, "b1")).allowed, (await send(blankB, "b2")).allowed], [true, true], "people with no address are not treated as one person");
+
   // Staff replies in the same log never count; a campaign send does.
   const c = await contact(`mixed-${run}@example.test`);
   await db.execute(sql`INSERT INTO outbound_send_log (idempotency_key, contact_id, channel, to_address, status, sent_at)

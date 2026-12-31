@@ -62,6 +62,10 @@ try {
   assert.equal((await shown(told)).length, 1, "kept once, even when the form is sent twice"); assert.equal((await shown(told))[0].details.noticeWording, EMAIL_TIPS_NOTICE.text);
   assert.equal(await readEmailPreference(told), "on"); assert.equal(await educationHold(told), null);
   assert.equal((await sql("SELECT count(*)::int AS n FROM consent_audit_logs WHERE contact_id=$1 AND channel='email' AND consented", [told]))[0].n, 0, "being told is never recorded as a yes");
+  const setEmail = (email: string) => sql("UPDATE contacts SET email=$2 WHERE id=$1", [told, email]);
+  await setEmail(`someone-else-${tag}@example.test`); assert.equal(await readEmailPreference(told), "off", "the tips do not follow a changed address");
+  await setEmail(` CAL-${tag}@example.test`); assert.equal(await readEmailPreference(told), "on", "capitals and spaces are the same address");
+  await setEmail(`cal-${tag}@example.test`);
   for (const other of [notTold, wrong]) { assert.equal(await readEmailPreference(other), "off"); assert.equal((await educationHold(other))?.reason, "no_opt_in"); }
   await visit("POST", `/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(told))}`, { confirm: "yes" });
   assert.equal(await readEmailPreference(told), "off");
@@ -72,7 +76,7 @@ try {
   assert.equal(emailTipsNoticeFor(metaForm, true), null); process.env.LIBERTY_META_TIPS_FORMS = "100001, 100002";
   assert.equal(emailTipsNoticeFor(metaForm, true)?.id, META_EMAIL_TIPS_NOTICE.id); assert.equal(emailTipsNoticeFor({ landingPage: "meta:instant-form/100003" }, true), null);
   assert.equal(emailTipsNoticeFor({ landingPage: metaForm.landingPage }, false), null);
-  await recordEmailTipsNotice({ contactId: notTold, requestId: randomUUID(), body: metaForm, fromMeta: true }); assert.equal(await readEmailPreference(notTold), "on");
+  await recordEmailTipsNotice({ contactId: notTold, requestId: randomUUID(), body: { ...metaForm, email: `dee-${tag}@example.test` }, fromMeta: true }); assert.equal(await readEmailPreference(notTold), "on");
   await sql("UPDATE contacts SET do_not_contact=true WHERE id=$1", [notTold]); assert.equal(await readEmailPreference(notTold), "blocked");
 
   // A do-not-contact mark is not something this page can lift.

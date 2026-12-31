@@ -11,13 +11,13 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { humanErrorMessage } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { formatBusinessDateTime } from "@shared/crm-format";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import type { LeadDecision, LeadFollowupInput, LeadFollowupSettings } from "@shared/lead-followup";
 
 interface Status {
   settings: LeadFollowupSettings;
   ready: { firstEmail: boolean; repliesRead: boolean; texting: "ready" | "not_connected" | "carrier_approval_required"; postalAddress: boolean; backup: boolean };
-  lastRun: { at: string } | null;
+  lastRun: { at: string; unreadTextAnswers?: number } | null;
   leads: Array<{ requestId: string; contactId: number; name: string; businessName: string | null; waitingSince: string | null; next: LeadDecision }>;
 }
 interface Preview {
@@ -147,6 +147,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
                 ))}</ul>
               </div>
             )}
+            {data.settings.enabled && !!data.lastRun?.unreadTextAnswers && <p role="status" className="text-sm text-destructive">Facebook has not told us whether {plural(data.lastRun.unreadTextAnswers, "lead")} from the last day agreed to texts. We are not texting them.</p>}
             {data.settings.enabled && <p className="text-sm text-muted-foreground">Last check: {data.lastRun ? formatBusinessDateTime(data.lastRun.at) : "has not run yet"}</p>}
           </>
         )}

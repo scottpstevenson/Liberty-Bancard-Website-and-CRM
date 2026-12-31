@@ -73,12 +73,27 @@ const expiry = async (id: number) => new Date((await rows(sql`SELECT (draft_toke
   check(list.length === 1 && list[0].fileName === "march.pdf", "a statement is added to a draft");
   await docs.addApplicationDocument(app, { bytes: PDF, mimeType: "application/pdf", fileName: "march.pdf" }, "Statement");
   check((await docs.listApplicationDocuments(d.id)).length === 1, "sending the same file again does not store it twice");
+  const april = await docs.addApplicationDocument(app, { bytes: Buffer.from("%PDF-1.4 another month"), mimeType: "application/pdf", fileName: "march.pdf" }, "Statement");
+  check(april.length === 2, "a different file with the same name is kept");
   check(await refused(docs.addApplicationDocument(app, { bytes: PDF, mimeType: "application/pdf", fileName: "x.pdf" }, "Something else")), "an unknown document type is refused");
   const [stored] = await rows(sql`SELECT d.contact_id, o.encrypted_bytes, o.tenant_scope FROM documents d JOIN protected_objects o ON o.object_ref::text = d.storage_key WHERE d.id = ${list[0].id}`);
   check(!Buffer.from(stored.encrypted_bytes).includes(PDF) && stored.contact_id === null, "the stored bytes are encrypted and held for staff until there is a contact");
 
+  // Files sent at the same moment.
+  const busy = await svc.createDraft({});
+  const busyApp = await docs.authorizeApplicationDocuments(busy.id, { draftToken: busy.draftToken });
+  const held = async () => (await docs.listApplicationDocuments(busy.id)).length;
+  const objects = async () => Number((await rows(sql`SELECT count(*)::int AS n FROM protected_objects`))[0].n);
+  const objectsBefore = await objects();
+  await Promise.all([1, 2, 3].map(() => docs.addApplicationDocument(busyApp, { bytes: PDF, mimeType: "application/pdf", fileName: "same.pdf" }, "Other")));
+  check(await held() === 1, "one file sent three times at once is stored once");
+  const flood = await Promise.all(Array.from({ length: 15 }, (_, i) => refused(docs.addApplicationDocument(busyApp, { bytes: Buffer.from(`%PDF-1.4 page ${i}`), mimeType: "application/pdf", fileName: "statement.pdf" }, "Other"))));
+  check(await held() === 12 && flood.filter((e) => e?.code === "too_many_documents").length === 4, "files sent together cannot pass the limit");
+  check(await objects() - objectsBefore === 12, "a refused or repeated file leaves nothing stored");
+
   await submit(d, answers("docs"));
   await settle(d.id);
+  check(await refused(docs.authorizeApplicationDocuments(d.id, { draftToken: d.draftToken })), "the draft token stops working once the application is submitted");
   const [after] = await rows(sql`SELECT d.contact_id, a.contact_id AS app_contact, o.tenant_scope FROM documents d JOIN protected_objects o ON o.object_ref::text = d.storage_key JOIN merchant_applications a ON a.id = ${d.id} WHERE d.id = ${list[0].id}`);
   check(after.contact_id && after.contact_id === after.app_contact && after.tenant_scope === `contact:${after.contact_id}`, "after submission the file moves to the applicant's contact");
 

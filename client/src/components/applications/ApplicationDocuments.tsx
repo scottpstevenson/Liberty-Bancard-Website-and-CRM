@@ -69,8 +69,10 @@ export function ApplicationDocuments({ proof, onUnavailable }: { proof: Applicat
       const res = await fetch(url, { method: "POST", headers: { ...proofHeader(), ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, credentials: "include", body });
       const reply = await res.json().catch(() => ({}));
       if (!res.ok) { setProblem(reply.message || "The file was not added. Try again."); return; }
+      const known = new Set((added ?? []).map((d) => d.id));
+      const isNew = (reply.documents as Added[]).some((d) => !known.has(d.id));
       setAdded(reply.documents);
-      setNote(`${file.name} was added.`);
+      setNote(isNew ? `${file.name} was added.` : `You already added this file, so ${file.name} was not added again.`);
       setFile(null);
       setCategory("");
       if (fileRef.current) fileRef.current.value = "";

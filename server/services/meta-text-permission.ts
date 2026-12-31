@@ -13,7 +13,11 @@ const GRAPH = "https://graph.facebook.com/v25.0/";
 /** The first text waits this long for Meta's answer. After that the lead carries on by email. */
 const WAIT_MS = 30 * 60_000;
 const RECHECK_FORM_MS = 30 * 60_000;
+/** Leads read per pass. */
+const BATCH = 20;
 const answered = new Map<string, number>();
+/** When each lead was last asked about, so leads that keep failing go to the back of the line. */
+const triedAt = new Map<string, number>();
 const formKeys = new Map<string, { key: string | null; at: number }>();
 
 /** Keeps the words shown, the form, the lead and the number together. Repeats of the same request change nothing. */
@@ -28,29 +32,39 @@ export async function recordMetaTextPermission(i: { contactId: number; requestId
   });
 }
 
-/** Saves new answers. Returns the requests whose answer is not known yet, so their first text can wait a little. */
-export async function readMetaTextPermissions(now: Date, read: typeof fetch = fetch): Promise<Set<string>> {
+/**
+ * Saves new answers. `waiting` holds the requests whose answer is not known yet, so their first text can wait a little.
+ * `overdue` counts the leads of the last day whose answer still could not be read after that wait; staff see it.
+ */
+export async function readMetaTextPermissions(now: Date, read: typeof fetch = fetch): Promise<{ waiting: Set<string>; overdue: number }> {
   const waiting = new Set<string>();
   const token = process.env.META_CRM_LEADS_READ_TOKEN?.trim();
   const forms = (process.env.LIBERTY_META_TEXT_FORMS ?? "").split(",").map((s) => s.trim()).filter((s) => /^\d{6,24}$/.test(s));
-  if (!token || !forms.length) return waiting;
-  for (const [id, at] of answered) if (now.getTime() - at > 864e5) answered.delete(id);
+  if (!token || !forms.length) return { waiting, overdue: 0 };
+  for (const seen of [answered, triedAt]) for (const [id, at] of seen) if (now.getTime() - at > 864e5) seen.delete(id);
   const { rows } = await pool.query(`SELECT r.id, r.contact_id, r.source_received_at AS received, r.attribution_refs->>'submittedPhone' AS phone,
       substring(r.attribution_refs->>'note' from 'Meta lead (\\d+) / form \\d+$') AS lead_id, substring(r.attribution_refs->'attribution'->>'landingPage' from '^meta:instant-form/(\\d+)$') AS form_id
     FROM inbound_requests r WHERE r.caller_scope='provider:liberty-meta' AND r.contact_id IS NOT NULL AND r.lifecycle_state<>'cancelled'
       AND r.source_received_at >= $1::timestamptz - interval '24 hours' AND NOT (r.id::text = ANY($2::text[]))
       AND r.attribution_refs->'attribution'->>'landingPage' = ANY($3::text[])
       AND NOT EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.event_namespace='public_form' AND p.event_key='meta_text:'||r.id::text)
-    ORDER BY r.source_received_at DESC LIMIT 20`, [now.toISOString(), [...answered.keys()], forms.map((f) => `meta:instant-form/${f}`)]);
+    ORDER BY r.source_received_at DESC`, [now.toISOString(), [...answered.keys()], forms.map((f) => `meta:instant-form/${f}`)]);
   const get = async (path: string) => {
     const res = await read(GRAPH + path, { method: "GET", headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(3500) });
     if (!res.ok) throw new Error("meta_read_failed");
     return res.json() as Promise<unknown>;
   };
+  const unread = new Map<string, boolean>();
   for (const r of rows) {
+    const overdue = now.getTime() - new Date(r.received).getTime() >= WAIT_MS;
+    unread.set(r.id, overdue);
+    if (!overdue) waiting.add(r.id);
+  }
+  // Leads never asked about go first, newest first, then the one that has waited longest since its last try.
+  const batch = rows.filter((r) => r.phone && r.lead_id).sort((a, b) => (triedAt.get(a.id) ?? 0) - (triedAt.get(b.id) ?? 0)).slice(0, BATCH);
+  for (const r of batch) {
     const received = new Date(r.received);
-    if (now.getTime() - received.getTime() < WAIT_MS) waiting.add(r.id);
-    if (!r.phone || !r.lead_id) continue;
+    triedAt.set(r.id, now.getTime());
     try {
       let form = formKeys.get(r.form_id);
       if (!form || (!form.key && now.getTime() - form.at > RECHECK_FORM_MS)) {
@@ -64,8 +78,8 @@ export async function readMetaTextPermissions(now: Date, read: typeof fetch = fe
       if (result === "unclear") continue;
       if (result.answer === "yes") await recordMetaTextPermission({ contactId: r.contact_id, requestId: r.id, phone: r.phone, formId: r.form_id, leadId: r.lead_id, at: result.at });
       answered.set(r.id, now.getTime());
-      waiting.delete(r.id);
+      waiting.delete(r.id); unread.delete(r.id); triedAt.delete(r.id);
     } catch { /* Meta could not be read. The next pass asks again; nothing about the lead is logged. */ }
   }
-  return waiting;
+  return { waiting, overdue: [...unread.values()].filter(Boolean).length };
 }
