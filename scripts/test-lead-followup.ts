@@ -44,6 +44,12 @@ const { sendSmtpEmail } = await import("../server/services/smtp-email");
 const { classifyMailboxMessage } = await import("../server/services/website-email-contracts");
 const shared = await import("../shared/lead-followup");
 
+// Nothing is sent on a federal holiday, and the database clock cannot be moved, so this test has nothing to check that day.
+if (!shared.isStaffedTime(new Date(), { staffedDays: [0, 1, 2, 3, 4, 5, 6], staffedStartHour: 0, staffedEndHour: 24 })) {
+  console.log("[lead-followup] SKIPPED: today is a federal holiday, when lead follow-up sends nothing.");
+  process.exit(0);
+}
+
 let checks = 0;
 const eq = (a: unknown, b: unknown, label: string) => { assert.deepEqual(a, b, label); checks++; };
 const ok = (v: unknown, label: string) => { assert.ok(v, label); checks++; };
@@ -251,6 +257,8 @@ try {
   // ── Texts ─────────────────────────────────────────────────────────────────
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, textsEnabled: true, enabledAt: ago(40).toISOString() });
   const noon = new Date(); noon.setUTCHours(17, 0, 0, 0);
+  // No text goes out on a Sunday or a holiday, so on those days this uses noon on the last ordinary day.
+  while (!shared.textWindowOpen(noon, null)) noon.setUTCDate(noon.getUTCDate() - 1);
   const t = await makeLead((Date.now() - noon.getTime()) / DAY + 0.01, { phone: "+13055550199" });
   const texts: string[] = [];
   const sendText = async (i: { body: string; stillDue: () => Promise<boolean> }) => { eq(await i.stillDue(), true, "still due at the last look"); texts.push(i.body); return { success: true, detail: "ghl-1" }; };
