@@ -3,11 +3,13 @@
  *
  * A person asks for something on the website or in a form inside Facebook or Instagram. They get one personal email straight away, one text if they agreed to
  * texts, then a few short follow-ups over two weeks. The series ends as soon as they answer, book, apply or opt out, or
- * a colleague takes over. A reply that nobody answers within the staffed deadline goes to the backup person,
+ * a colleague takes over. People who were told about our tips then get ten education emails over six weeks, under the
+ * same rules. A reply that nobody answers within the staffed deadline goes to the backup person,
  * or is repeated to the owner when there is no backup.
  */
 import { z } from "zod";
 import { BUSINESS_TIMEZONE } from "./business-time";
+import { EDUCATION_COPY } from "./education-emails";
 import { INQUIRY_VOLUME_BANDS } from "./public-inquiry";
 
 export const LEAD_FOLLOWUP_SETTINGS_KEY = "lead_followup_settings";
@@ -30,6 +32,8 @@ const HALF_HOURS = "Choose a time on the hour or half hour.";
 export const leadFollowupInputSchema = z.object({
   enabled: z.boolean(),
   textsEnabled: z.boolean(),
+  /** Education emails after the two-week series, only for people who were told about them or asked for them. */
+  tipsEnabled: z.boolean().default(false),
   senderFirstName: z.string().trim().regex(/^[A-Za-z][A-Za-z' -]{0,29}$/, "Enter the first name that signs these messages."),
   staffedDays: z.array(z.number().int().min(0).max(6)).min(1, "Choose at least one working day.").max(7),
   /** New York hours. 17.5 is 5:30 PM. */
@@ -44,11 +48,11 @@ export const leadFollowupInputSchema = z.object({
 }).strict().refine((s) => s.staffedEndHour > s.staffedStartHour, "The day must end after it starts.")
   .refine((s) => !s.testOnly || (!!s.testEmail && !!s.testPhone), "Enter the email address and phone number to test with.");
 export type LeadFollowupInput = z.infer<typeof leadFollowupInputSchema>;
-export type LeadFollowupSettings = LeadFollowupInput & { enabledAt: string | null };
+export type LeadFollowupSettings = LeadFollowupInput & { enabledAt: string | null; tipsEnabledAt: string | null };
 
 export const LEAD_FOLLOWUP_DEFAULTS: LeadFollowupSettings = Object.freeze({
-  enabled: false, textsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 8,
-  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, testOnly: false, testEmail: null, testPhone: null, enabledAt: null,
+  enabled: false, textsEnabled: false, tipsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 8,
+  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, testOnly: false, testEmail: null, testPhone: null, enabledAt: null, tipsEnabledAt: null,
 });
 
 /** Anything incomplete or unreadable is "off"; a damaged setting can never start sending. */
@@ -56,11 +60,12 @@ export function parseLeadFollowupSettings(raw: unknown): LeadFollowupSettings {
   let value = raw;
   if (typeof value === "string") { try { value = JSON.parse(value); } catch { return LEAD_FOLLOWUP_DEFAULTS; } }
   if (!value || typeof value !== "object") return LEAD_FOLLOWUP_DEFAULTS;
-  const { enabledAt, ...rest } = value as Record<string, unknown>;
+  const { enabledAt, tipsEnabledAt, ...rest } = value as Record<string, unknown>;
   const parsed = leadFollowupInputSchema.safeParse(rest);
   if (!parsed.success) return LEAD_FOLLOWUP_DEFAULTS;
-  const since = typeof enabledAt === "string" && Number.isFinite(Date.parse(enabledAt)) ? enabledAt : null;
-  return { ...parsed.data, enabled: parsed.data.enabled && since !== null, enabledAt: since };
+  const time = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : null);
+  const since = time(enabledAt), tipsSince = time(tipsEnabledAt);
+  return { ...parsed.data, enabled: parsed.data.enabled && since !== null, enabledAt: since, tipsEnabled: parsed.data.tipsEnabled && tipsSince !== null, tipsEnabledAt: tipsSince };
 }
 
 const lastTen = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-10);
@@ -173,6 +178,8 @@ export interface LeadMessageInput {
   senderFirstName: string;
   /** What the person told us on the form. A message never asks for something that is already here. */
   answers?: LeadAnswers;
+  /** Education emails come next, so the last follow-up must not say goodbye. */
+  tipsFollow?: boolean;
 }
 export type LeadInterest = "callback" | "statement" | "costs" | "equipment" | "software" | "new_business" | "not_taking_cards" | "general";
 export interface LeadMessage { subject?: string; body: string }
@@ -297,10 +304,12 @@ export function firstEmail(i: LeadMessageInput): Required<LeadMessage> {
   return { subject: c.subject, body: [`${p.hi},`, ...c.lines, `Thanks,\n${p.signed}`].join("\n\n") };
 }
 
-export type LeadStepKey = "text1" | "day1" | "day3" | "day6" | "day10" | "day14";
+type TipKey = `tip${number}`;
+export type LeadStepKey = "text1" | "day1" | "day3" | "day6" | "day10" | "day14" | TipKey;
 export type LeadChannel = "sms" | "email";
 /** Channels in order of preference. A step with only "sms" is skipped for people who did not agree to texts. */
-export const LEAD_FOLLOWUP_STEPS: ReadonlyArray<{ key: LeadStepKey; day: number; channels: readonly LeadChannel[] }> = [
+interface LeadStep { key: LeadStepKey; day: number; channels: readonly LeadChannel[] }
+export const LEAD_FOLLOWUP_STEPS: readonly LeadStep[] = [
   { key: "text1", day: 0, channels: ["sms"] },
   { key: "day1", day: 1, channels: ["sms", "email"] },
   { key: "day3", day: 3, channels: ["email"] },
@@ -308,6 +317,17 @@ export const LEAD_FOLLOWUP_STEPS: ReadonlyArray<{ key: LeadStepKey; day: number;
   { key: "day10", day: 10, channels: ["email"] },
   { key: "day14", day: 14, channels: ["email"] },
 ];
+const LAST_FOLLOWUP_DAY = 14, FIRST_TIP_DAY = 17;
+/** The education emails: days 17 to 59 after the request. */
+export const LEAD_TIP_STEPS: readonly LeadStep[] = EDUCATION_COPY.map((_, i) => ({
+  key: `tip${i + 1}` as const, day: EDUCATION_COPY.slice(0, i + 1).reduce((day, e) => day + e.delayDays, FIRST_TIP_DAY), channels: ["email"] as const,
+}));
+export const ALL_LEAD_STEPS: readonly LeadStep[] = [...LEAD_FOLLOWUP_STEPS, ...LEAD_TIP_STEPS];
+/** Only people whose last follow-up is still ahead when tips are switched on, so nobody hears from us after a goodbye. */
+export const tipsCover = (s: LeadFollowupSettings, receivedAt: Date) =>
+  s.tipsEnabled && !!s.tipsEnabledAt && receivedAt.getTime() + LAST_FOLLOWUP_DAY * 864e5 > Date.parse(s.tipsEnabledAt);
+/** The tips are about fees people already pay, so they make no sense to someone who takes no cards yet. */
+export const tipsFit = (i: LeadMessageInput) => !["not_taking_cards", "new_business"].includes(leadInterest(i));
 
 const TEXT_TOPIC: Record<LeadInterest, string> = {
   callback: "Thanks for asking us to call.", statement: "Thanks for sending your statement.",
@@ -321,6 +341,11 @@ export function stepMessage(step: LeadStepKey, channel: LeadChannel, i: LeadMess
   const p = parts(i);
   const text = (line: string): LeadMessage => ({ body: `${p.textIntro} ${line} ${STOP}` });
   const email = (subject: string, ...lines: string[]): LeadMessage => ({ subject, body: [`${p.hi},`, ...lines, `Thanks,\n${p.signed}`].join("\n\n") });
+  const tip = LEAD_TIP_STEPS.findIndex((x) => x.key === step);
+  if (tip >= 0) {
+    const business = safeBusinessName(i.businessName) ?? "your business";
+    return email(EDUCATION_COPY[tip].subject, ...EDUCATION_COPY[tip].paragraphs.map((line) => line.replaceAll("{{companyName}}", business)));
+  }
   if (step === "text1") return text(`${p.a.meta && leadInterest(i) === "costs" ? "Thanks for asking for a card processing quote." : TEXT_TOPIC[leadInterest(i)]} What's a good time to talk?`);
   if (step === "day1") {
     return channel === "sms" ? text("Would morning or afternoon be better for a short call?")
@@ -346,6 +371,10 @@ export function stepMessage(step: LeadStepKey, channel: LeadChannel, i: LeadMess
     return email("Still thinking it over?", "If you're still considering a change, I'm happy to go through the numbers with you.",
       "If now isn't the right time, just tell me when is better.");
   }
+  if (i.tipsFollow) {
+    return email("I'll stop asking about a call", "I know you're busy, so I won't keep asking about a call. I'll send you a few short tips on card processing instead, and you can unsubscribe at any time.",
+      `If you'd like to talk, just reply to this email or pick a time that suits you: ${BOOKING_URL}`);
+  }
   return email("I'll leave it here for now", "I know you're busy, so I won't keep following up.",
     `If you'd like to talk later, just reply to this email or pick a time that suits you: ${BOOKING_URL}`);
 }
@@ -358,6 +387,8 @@ export interface LeadFacts {
   replied: boolean; booked: boolean; applied: boolean; newerRequest: boolean; staffReplied: boolean; stoppedByStaff: boolean;
   dealMovedOn: boolean; blocked: boolean; otherLaneActive: boolean;
   canText: boolean; canEmail: boolean;
+  /** They were told about our tips or asked for them, and nothing they did since makes tips out of place. */
+  canTip: boolean;
   /** Email replies are being read, so an answer would stop the series. */
   replyCheckReady: boolean;
   /** Steps already sent, skipped or uncertain. None of them is ever tried again. */
@@ -394,7 +425,7 @@ export function nextStep(f: LeadFacts, now: Date, s: LeadFollowupSettings, timeZ
   if (!s.enabled || !s.enabledAt || f.receivedAt.getTime() < Date.parse(s.enabledAt)) return { kind: "stop", reason: "before_start" };
   const stop = stopReason(f);
   if (stop) return { kind: "stop", reason: stop };
-  const step = LEAD_FOLLOWUP_STEPS.find((x) => !f.done[x.key]);
+  const step = (tipsCover(s, f.receivedAt) && f.canTip ? ALL_LEAD_STEPS : LEAD_FOLLOWUP_STEPS).find((x) => !f.done[x.key]);
   if (!step) return { kind: "stop", reason: "finished" };
   const wait = (reason: Extract<LeadDecision, { kind: "wait" }>["reason"]): LeadDecision => ({ kind: "wait", step: step.key, reason });
   const due = f.receivedAt.getTime() + step.day * DAY;

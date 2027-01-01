@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   LEAD_FOLLOWUP_DEFAULTS, LEAD_FOLLOWUP_STEPS, addStaffedMinutes, alertMessage, alertsDue, firstEmail, isStaffedTime, leadAnswers, leadInterest, nextStep,
   parseLeadFollowupSettings, safeBusinessName, safeFirstName, stepMessage, stopReason, textWindowOpen,
-  leadFollowupInputSchema, type LeadFacts, type LeadMessageInput,
+  LEAD_TIP_STEPS, leadFollowupInputSchema, tipsFit, type LeadFacts, type LeadMessageInput,
 } from "../shared/lead-followup";
 import { META_CHOICES, metaTextAnswer, metaTextCheckboxKey } from "../shared/meta-text-permission";
 
@@ -37,8 +37,7 @@ ok(isStaffedTime(at("2026-07-01T12:00:00Z"), S), "8:00 AM in summer is an hour e
 eq(addStaffedMinutes(at("2026-12-30T15:00:00Z"), 15, S).toISOString(), "2026-12-30T15:15:00.000Z", "15 minutes inside the day");
 eq(addStaffedMinutes(at("2026-12-30T21:50:00Z"), 15, S).toISOString(), "2026-12-31T13:05:00.000Z", "4:50 PM runs over to 8:05 AM next day");
 eq(addStaffedMinutes(at("2027-01-08T23:00:00Z"), 15, S).toISOString(), "2027-01-11T13:15:00.000Z", "Friday evening waits for Monday 8:15 AM");
-const typed = { ...LEAD_FOLLOWUP_DEFAULTS, enabledAt: undefined };
-delete (typed as { enabledAt?: unknown }).enabledAt;
+const { enabledAt: _since, tipsEnabledAt: _tipsSince, ...typed } = LEAD_FOLLOWUP_DEFAULTS;
 ok(leadFollowupInputSchema.safeParse({ ...typed, staffedEndHour: 17.5 }).success, "5:30 PM can be saved");
 ok(!leadFollowupInputSchema.safeParse({ ...typed, staffedEndHour: 17.25 }).success, "a quarter hour is refused");
 
@@ -143,7 +142,7 @@ ok(/use Square now/.test(firstEmail(input({ sourceType: "estimate_form", answers
 // ── What stops the series
 const facts = (over: Partial<LeadFacts> = {}): LeadFacts => ({
   receivedAt: at("2026-12-07T15:00:00Z"), firstEmailAccepted: true, replied: false, booked: false, applied: false, newerRequest: false,
-  staffReplied: false, stoppedByStaff: false, dealMovedOn: false, blocked: false, otherLaneActive: false, canText: false, canEmail: true,
+  staffReplied: false, stoppedByStaff: false, dealMovedOn: false, blocked: false, otherLaneActive: false, canText: false, canEmail: true, canTip: false,
   replyCheckReady: true, done: {}, lastTouchAt: at("2026-12-07T15:01:00Z"), touchesLast7Days: 0, ...over });
 eq(stopReason(facts()), null, "nothing stops a quiet lead");
 for (const key of ["replied", "booked", "applied", "newerRequest", "staffReplied", "stoppedByStaff", "dealMovedOn", "blocked", "otherLaneActive"] as const) {
@@ -152,9 +151,9 @@ for (const key of ["replied", "booked", "applied", "newerRequest", "staffReplied
 }
 
 // ── Schedule, simulated minute by minute for the whole series
-function run(over: Partial<LeadFacts>, settings = { ...S, textsEnabled: true }, tz: string | null = "America/New_York") {
+function run(over: Partial<LeadFacts>, settings = { ...S, textsEnabled: true }, tz: string | null = "America/New_York", days = 25) {
   const f = facts({ ...over, done: {} }); const sent: Array<{ key: string; channel: string; at: Date }> = []; const skipped: string[] = [];
-  for (let t = f.receivedAt.getTime(); t < f.receivedAt.getTime() + 25 * 864e5; t += 5 * 60_000) {
+  for (let t = f.receivedAt.getTime(); t < f.receivedAt.getTime() + days * 864e5; t += 5 * 60_000) {
     const now = new Date(t);
     f.touchesLast7Days = sent.filter(s => s.key !== "text1" && t - s.at.getTime() < 7 * 864e5).length;
     const n = nextStep(f, now, settings, tz);
@@ -184,6 +183,44 @@ eq(nextStep(facts({ replyCheckReady: false, done: { text1: true } }), at("2026-1
 eq(nextStep(facts({ touchesLast7Days: 3, done: { text1: true } }), at("2026-12-08T16:00:00Z"), S, null).kind, "wait", "waits for the weekly limit");
 eq(nextStep(facts({ done: { text1: true } }), at("2026-12-30T16:00:00Z"), S, null).kind, "skip", "a step that is days late is dropped, not sent in a burst");
 eq(nextStep(facts({ receivedAt: at("2026-11-30T15:00:00Z") }), at("2026-12-02T16:00:00Z"), S, null).kind, "stop", "leads from before it was switched on are left alone");
+
+// ── Education emails after the two weeks
+eq(LEAD_FOLLOWUP_DEFAULTS.tipsEnabled, false, "tips are off by default");
+eq(LEAD_TIP_STEPS.map((x) => x.day), [17, 19, 22, 25, 29, 33, 38, 44, 51, 59], "ten tips, day 17 to day 59");
+const T = { ...S, textsEnabled: true, tipsEnabled: true, tipsEnabledAt: "2026-12-01T00:00:00Z" };
+eq(parseLeadFollowupSettings({ ...S, tipsEnabled: true }).tipsEnabled, false, "tips with no start time are off");
+eq(parseLeadFollowupSettings(JSON.stringify(T)).tipsEnabled, true, "saved tips are read back");
+eq(parseLeadFollowupSettings(JSON.stringify(Object.fromEntries(Object.entries(S).filter(([k]) => !k.startsWith("tips"))))).enabled, true, "settings saved before tips existed stay on");
+const tipKeys = LEAD_TIP_STEPS.map((x) => `${x.key}:email`);
+const long = (over: Partial<LeadFacts>, s = T) => run(over, s, "America/New_York", 75);
+const tips = long({ canTip: true, canText: true });
+eq(tips.line, [...both.line, ...tipKeys], "all ten follow the series");
+for (const received of ["2026-12-07T15:00:00Z", "2026-12-11T23:30:00Z", "2026-12-19T03:00:00Z", "2027-01-02T12:00:00Z"]) {
+  const s = long({ canTip: true, canText: true, receivedAt: at(received) }).sent;
+  eq(s.length, 16, `nothing is dropped over weekends and holidays (${received})`);
+  s.forEach((x, i) => {
+    ok(isStaffedTime(x.at, S), `${x.key} goes out in working hours`);
+    if (i) ok(x.at.getTime() - s[i - 1].at.getTime() >= 20 * 36e5, `${x.key} is not the same day as the one before`);
+    ok(s.filter((o) => o.key !== "text1" && o.at <= x.at && x.at.getTime() - o.at.getTime() < 7 * 864e5).length <= 3, "never more than 3 in 7 days with tips");
+  });
+}
+eq(long({ canTip: false, canText: true }).line, both.line, "someone never told about tips gets none");
+eq(long({ canTip: true, canText: true }, { ...T, tipsEnabled: false }).line, both.line, "switched off: none");
+eq(long({ canTip: true, canText: true }, { ...T, tipsEnabledAt: "2026-12-22T15:00:00Z" }).line, both.line, "nobody already past the last follow-up when tips are switched on");
+const coreDone = Object.fromEntries(LEAD_FOLLOWUP_STEPS.map((x) => [x.key, true]));
+for (const key of ["replied", "booked", "applied", "newerRequest", "staffReplied", "stoppedByStaff", "dealMovedOn", "blocked", "otherLaneActive"] as const) {
+  eq(nextStep(facts({ canTip: true, done: coreDone, [key]: true }), at("2026-12-28T16:00:00Z"), T, null).kind, "stop", `${key}: no tips either`);
+}
+eq(nextStep(facts({ canTip: true, done: coreDone }), at("2026-12-28T16:00:00Z"), T, null).kind, "send", "otherwise the first tip is due");
+const goodbye = stepMessage("day14", "email", input({ tipsFollow: true }));
+ok(!/won't keep following up/.test(goodbye.body) && /tips/.test(goodbye.body) && /unsubscribe/.test(goodbye.body), "nobody is told we will stop when tips come next");
+ok(/won't keep following up/.test(stepMessage("day14", "email", input()).body), "everyone else still gets the goodbye");
+for (const x of LEAD_TIP_STEPS) {
+  const m = stepMessage(x.key, "email", input());
+  ok(m.subject && !/[{}<>]|undefined/.test(m.subject + m.body) && m.body.startsWith("Hi ") && m.body.endsWith("Liberty Bancard"), `${x.key} is complete`);
+}
+ok(stepMessage("tip1", "email", input({ businessName: null })).body.includes("what your business is actually paying"), "a missing business name still reads well");
+eq([tipsFit(input()), tipsFit(metaLead({ volume: "I’m not taking cards yet" })), tipsFit(input({ sourceType: "general_inquiry", intent: "new_business" }))], [true, false, false], "tips about current fees skip people who take no cards");
 
 // ── People alerts: 15 staffed minutes, then the backup
 const need = at("2026-12-30T15:00:00Z");

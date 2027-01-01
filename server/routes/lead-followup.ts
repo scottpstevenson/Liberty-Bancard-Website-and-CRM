@@ -1,6 +1,6 @@
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { LEAD_FOLLOWUP_STEPS, NO_ANSWERS, firstEmail, leadFollowupInputSchema, stepMessage, type LeadAnswers } from "@shared/lead-followup";
+import { ALL_LEAD_STEPS, LEAD_TIP_STEPS, NO_ANSWERS, firstEmail, leadFollowupInputSchema, stepMessage, type LeadAnswers } from "@shared/lead-followup";
 import { requireRole } from "../replit_integrations/auth";
 import { getBackgroundProfile } from "../services/background-profile";
 import { getLeadFollowupSettings, markLead, readLeadFollowupStatus, saveLeadFollowupSettings, startLeadFollowupWorker } from "../services/lead-followup";
@@ -29,11 +29,11 @@ export function registerLeadFollowupRoutes(app: Express) {
   /** The exact words, with a made-up lead. Nothing is prepared or sent. */
   app.get("/api/admin/lead-followup/preview", requireRole("admin", "manager"), async (_req, res) => {
     try {
-      const { senderFirstName } = await getLeadFollowupSettings();
-      const input = (sourceType: string, answers: Partial<LeadAnswers> = {}) => ({ sourceType, intent: null, answers: { ...NO_ANSWERS, ...answers }, firstName: "Maria", businessName: "Rosa's Kitchen", statementReceived: sourceType === "statement_upload", senderFirstName });
+      const { senderFirstName, tipsEnabled } = await getLeadFollowupSettings();
+      const input = (sourceType: string, answers: Partial<LeadAnswers> = {}) => ({ sourceType, intent: null, answers: { ...NO_ANSWERS, ...answers }, firstName: "Maria", businessName: "Rosa's Kitchen", statementReceived: sourceType === "statement_upload", senderFirstName, tipsFollow: tipsEnabled });
       res.json({
         firstEmails: SAMPLES.map(([label, type, answers]) => ({ label, ...firstEmail(input(type, answers)) })),
-        followUps: LEAD_FOLLOWUP_STEPS.flatMap((s) => s.channels.map((channel) => ({ day: s.day, channel, ...stepMessage(s.key, channel, input("general_inquiry")) }))),
+        followUps: ALL_LEAD_STEPS.flatMap((s) => s.channels.map((channel) => ({ day: s.day, channel, tip: LEAD_TIP_STEPS.includes(s), ...stepMessage(s.key, channel, input("general_inquiry")) }))),
       });
     } catch (err) { serverError(res, err, "lead_followup_preview"); }
   });

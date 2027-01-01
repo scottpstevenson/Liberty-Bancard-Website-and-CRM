@@ -3,6 +3,7 @@
  * this file only proves that the text may go to this number right now, then hands it over once.
  */
 import { randomUUID } from "node:crypto";
+import type { Contact } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
 import { authorizeCommercialUse } from "./commercial-resolution";
@@ -39,6 +40,35 @@ async function providerAllows(c: { token: string; locationId: string }, ghlConta
     && !Object.entries(remote.dndSettings ?? {}).some(([key, v]) => ["sms", "all"].includes(key.toLowerCase()) && String((v as any)?.status ?? "").toLowerCase() !== "inactive");
 }
 
+/**
+ * HighLevel texts only people it holds. This adds the one person who agreed to texts and is due one now, and links them.
+ * It works while contact sync is off, and it is not a sync: an existing HighLevel record is linked but never changed,
+ * nothing else about the person is copied, and no tag is set, because a tag can start a HighLevel workflow.
+ */
+async function contactForText(c: { token: string; locationId: string }, contact: Contact, phone: string): Promise<{ id: string } | { error: string }> {
+  const { lookupGhlContactStrict } = await import("./ghl");
+  const email = contact.email?.trim();
+  const match = await lookupGhlContactStrict(email ? { email } : { phone });
+  // A number alone does not say who somebody is.
+  if (match.status === "ambiguous" || (match.status === "found" && !email)) return { error: "lead_contact_needs_review" };
+  let id = match.status === "found" ? match.id : "";
+  if (!id) {
+    const response = await fetch(`${GHL_API}/contacts/`, {
+      method: "POST", headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json", Version: "2021-07-28" },
+      body: JSON.stringify({ locationId: c.locationId, firstName: contact.firstName, lastName: contact.lastName, email: email || undefined, phone, companyName: contact.companyName || undefined }),
+      redirect: "error", signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) return { error: `lead_contact_http_${response.status}` };
+    const created = ((await response.json()) as { contact?: { id?: unknown } } | null)?.contact?.id;
+    if (typeof created !== "string" || !created.trim()) return { error: "lead_contact_unavailable" };
+    id = created;
+  }
+  const owner = await storage.getContactByGhlContactId(id);
+  if (owner && owner.id !== contact.id) return { error: "lead_contact_needs_review" };
+  await storage.updateContact(contact.id, { ghlContactId: id });
+  return { id };
+}
+
 export async function sendLeadText(i: { lead: LeadRecord; body: string; stillDue: () => Promise<boolean> }): Promise<EffectSendResult> {
   const { lead, body } = i;
   const refuse = (error: string): EffectSendResult => ({ success: false, error });
@@ -67,8 +97,9 @@ export async function sendLeadText(i: { lead: LeadRecord; body: string; stillDue
         // The same rule as every other contact copied to HighLevel: someone marked to stay out is not created there for a text.
         const { mayExportContact } = await import("./ghl-projection-authority");
         if (!await mayExportContact(db, lead.contactId)) return refuse("contact_kept_out_of_highlevel");
-        const { upsertGhlContact } = await import("./ghl");
-        ghlContactId = await upsertGhlContact(contact);
+        const found = await contactForText(c, contact, first.phone).catch(() => ({ error: "lead_contact_unavailable" }));
+        if ("error" in found) return refuse(found.error);
+        ghlContactId = found.id;
       }
     }
     if (!await providerAllows(c, ghlContactId, first.phone)) return refuse("provider_number_mismatch");

@@ -12,8 +12,8 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { safeSubmittedIntakeContext } from "@shared/intake-safe-summary";
 import {
-  LEAD_FOLLOWUP_OWNER_KIND, LEAD_FOLLOWUP_SETTINGS_KEY, LEAD_FOLLOWUP_SOURCES, LEAD_FOLLOWUP_STEPS, alertMessage, alertsDue,
-  firstEmail, isLeadFollowupSource, leadAnswers, nextStep, parseLeadFollowupSettings, stepMessage, coversLead,
+  ALL_LEAD_STEPS, LEAD_FOLLOWUP_OWNER_KIND, LEAD_FOLLOWUP_SETTINGS_KEY, LEAD_FOLLOWUP_SOURCES, alertMessage, alertsDue,
+  firstEmail, isLeadFollowupSource, leadAnswers, nextStep, parseLeadFollowupSettings, stepMessage, coversLead, tipsCover, tipsFit,
   type LeadChannel, type LeadDecision, type LeadFacts, type LeadFollowupInput, type LeadFollowupSettings, type LeadMessage,
   type LeadMessageInput, type LeadStepKey,
 } from "@shared/lead-followup";
@@ -34,7 +34,8 @@ const HEARTBEAT_KEY = "lead_followup_heartbeat";
 const MAX_ATTEMPTS = 5;
 const RETRY_MS = 15 * 60_000;
 const SERIES_DAYS = 21;
-const ALERT_DAYS = 45;
+/** Longer than the last education email, so an answer to any message is still noticed. */
+const ALERT_DAYS = 75;
 const ALERT_MAX_AGE_MS = 3 * 864e5;
 const APP_URL = "https://libertybancard.com";
 /** Stages before anyone has spoken to the lead. Any other stage means a person has taken it further. */
@@ -55,10 +56,11 @@ export async function saveLeadFollowupSettings(input: LeadFollowupInput, actor: 
   // The same goes for ending or changing a test: people who wrote in during it are not picked up afterwards.
   const sameScope = before.testOnly === input.testOnly && (!input.testOnly || (before.testEmail === input.testEmail && before.testPhone === input.testPhone));
   const enabledAt = input.enabled ? (before.enabled && sameScope ? before.enabledAt : new Date().toISOString()) : null;
-  await storage.setSystemSetting(LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt });
+  const tipsEnabledAt = input.enabled && input.tipsEnabled ? (before.tipsEnabled && enabledAt === before.enabledAt ? before.tipsEnabledAt : new Date().toISOString()) : null;
+  await storage.setSystemSetting(LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt, tipsEnabledAt });
   await storage.createAuditLog({
     action: "lead_followup_settings_saved", entityType: "system_setting", entityId: 0,
-    details: { actor, enabled: input.enabled, testOnly: input.testOnly, textsEnabled: input.textsEnabled, responseMinutes: input.responseMinutes, backupSet: !!input.backupUserId },
+    details: { actor, enabled: input.enabled, testOnly: input.testOnly, textsEnabled: input.textsEnabled, tipsEnabled: input.tipsEnabled, responseMinutes: input.responseMinutes, backupSet: !!input.backupUserId },
   } as never);
   return getLeadFollowupSettings();
 }
@@ -164,12 +166,12 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
   if (!rows.length) return [];
   const { getTimezoneFromState } = await import("./sdr/voice-orchestrator");
   const replyCheckReady = await repliesAreRead(now);
-  return rows.map((row): LeadRecord => {
+  const leads = rows.map((row): LeadRecord => {
     const receipts = (row.receipts as any[]).filter((x) => x.key !== opts.ignoreKey);
     const done: LeadFacts["done"] = {};
     let coolingUntil = 0;
     const touches: Date[] = [];
-    for (const step of LEAD_FOLLOWUP_STEPS) for (const x of receipts.filter((y) => y.key.startsWith(`lead_followup:${row.request_id}:${step.key}:`))) {
+    for (const step of ALL_LEAD_STEPS) for (const x of receipts.filter((y) => y.key.startsWith(`lead_followup:${row.request_id}:${step.key}:`))) {
       const gaveUp = x.state === "refused" && (Number(x.attempts) >= MAX_ATTEMPTS || String(x.detail ?? "").startsWith("skipped:"));
       if (x.state !== "refused" || gaveUp) done[step.key] = true;
       else coolingUntil = Math.max(coolingUntil, +new Date(x.settled ?? x.at) + RETRY_MS * Number(x.attempts));
@@ -203,7 +205,7 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
         stoppedByStaff: receipts.some((x) => x.channel === "stop"), dealMovedOn: row.deal_moved_on, blocked: row.blocked, otherLaneActive: row.other_lane,
         canText: row.text_permission && !row.text_blocked,
         canEmail: !!row.submitted_email && row.submitted_email.trim().toLowerCase() === row.contact_email && !row.email_blocked,
-        replyCheckReady, done,
+        canTip: false, replyCheckReady, done,
         lastTouchAt: lastTouch.length ? new Date(Math.max(...lastTouch.map(Number))) : null,
         touchesLast7Days: touches.filter((t) => now.getTime() - t.getTime() < 7 * 864e5).length,
       },
@@ -214,6 +216,13 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
       },
     };
   });
+  // Asked again for every message, so an unsubscribe, a statement or an application ends the tips at once.
+  const { educationHold } = await import("./education-sequence");
+  for (const lead of leads) {
+    if (!tipsCover(settings, lead.facts.receivedAt) || now.getTime() - lead.facts.receivedAt.getTime() < 13 * 864e5 || !tipsFit(lead.message)) continue;
+    lead.facts.canTip = lead.message.tipsFollow = await educationHold(lead.contactId).then((hold) => hold === null, () => false);
+  }
+  return leads;
 }
 
 /** Email follow-ups need proof that answers to the reply address are being read. Otherwise a reply would not stop them. */
@@ -470,7 +479,7 @@ export async function noteLeadMail(i: { messageId: string; rfcId: string | null;
   await pool.query(`INSERT INTO followup_effect_receipts (effect_key, owner_kind, owner_id, channel, state, detail, created_at, settled_at)
     SELECT 'lead_followup:'||r.id||':mail:'||$1, $2, r.id::text, $3, 'accepted', $4, $5, now() FROM inbound_requests r
     WHERE r.submitted_email=ANY($6::text[]) AND r.source_class='sales_request' AND (r.source_category||'|'||r.source_type)=ANY($7::text[])
-      AND r.source_received_at<$5 AND r.source_received_at>$5::timestamptz-interval '45 days'
+      AND r.source_received_at<$5 AND r.source_received_at>$5::timestamptz-make_interval(days=>${ALERT_DAYS})
       -- Some mail servers keep a copy of what this program sent. That copy is not a colleague answering.
       AND ($3<>'staff_reply' OR (
         NOT EXISTS (SELECT 1 FROM inbound_acknowledgements a WHERE a.request_id=r.id
