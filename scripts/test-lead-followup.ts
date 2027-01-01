@@ -44,6 +44,12 @@ const { sendSmtpEmail } = await import("../server/services/smtp-email");
 const { classifyMailboxMessage } = await import("../server/services/website-email-contracts");
 const shared = await import("../shared/lead-followup");
 
+// Nothing is sent on a federal holiday, and the database clock cannot be moved, so this test has nothing to check that day.
+if (!shared.isStaffedTime(new Date(), { staffedDays: [0, 1, 2, 3, 4, 5, 6], staffedStartHour: 0, staffedEndHour: 24 })) {
+  console.log("[lead-followup] SKIPPED: today is a federal holiday, when lead follow-up sends nothing.");
+  process.exit(0);
+}
+
 let checks = 0;
 const eq = (a: unknown, b: unknown, label: string) => { assert.deepEqual(a, b, label); checks++; };
 const ok = (v: unknown, label: string) => { assert.ok(v, label); checks++; };
@@ -251,6 +257,8 @@ try {
   // ── Texts ─────────────────────────────────────────────────────────────────
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, textsEnabled: true, enabledAt: ago(40).toISOString() });
   const noon = new Date(); noon.setUTCHours(17, 0, 0, 0);
+  // No text goes out on a Sunday or a holiday, so on those days this uses noon on the last ordinary day.
+  while (!shared.textWindowOpen(noon, null)) noon.setUTCDate(noon.getUTCDate() - 1);
   const t = await makeLead((Date.now() - noon.getTime()) / DAY + 0.01, { phone: "+13055550199" });
   const texts: string[] = [];
   const sendText = async (i: { body: string; stillDue: () => Promise<boolean> }) => { eq(await i.stillDue(), true, "still due at the last look"); texts.push(i.body); return { success: true, detail: "ghl-1" }; };
@@ -273,6 +281,99 @@ try {
   await q(`INSERT INTO contact_provider_projections(contact_id,provider,projection_key,state,terminal_reason) VALUES($1,'ghl',$2,'terminal','pipeline_local_only')`, [t.contactId, `contact:${t.contactId}`]);
   eq(await mayExportContact(db, t.contactId), false, "nor may someone marked to stay out of HighLevel");
   await cleanup();
+
+  // ── The one HighLevel contact a text needs, with contact sync off ─────────
+  {
+    const { getGhlSyncControl } = await import("../server/services/ghl-sync-control");
+    eq((await getGhlSyncControl()).enabled, false, "contact sync is off");
+    await q(`DELETE FROM contact_provider_projections WHERE contact_id=$1`, [t.contactId]);
+    const { recordPewcDecision } = await import("../server/services/consent-evidence");
+    await recordPewcDecision({ contactId: t.contactId, checked: true, source: "estimate_form", ipAddress: "127.0.0.1", userAgent: "test", eventKey: `estimate_form:${t.requestId}`, details: { formType: "estimate_form" } });
+    await q(`INSERT INTO outbound_admin_attestations(gate_key,attested_by,attestation_note) VALUES('ghl_sms_a2p_approved','t','test')`);
+    Object.assign(process.env, { GHL_PRIVATE_INTEGRATION_TOKEN: "test", GHL_API_KEY: "test", GHL_LOCATION_ID: "loc1" });
+    const realFetch = globalThis.fetch;
+    const calls: Array<{ method: string; path: string; body: any }> = [];
+    let existing: any[] = [], held: any = null, createStatus = 200;
+    globalThis.fetch = (async (url: any, init: any = {}) => {
+      const u = new URL(String(url)), method = init.method ?? "GET", body = init.body ? JSON.parse(init.body) : null;
+      if (u.hostname !== "services.leadconnectorhq.com") return realFetch(url, init);
+      calls.push({ method, path: u.pathname, body });
+      const reply = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+      if (u.pathname === "/contacts/search/duplicate") return reply(200, { contact: existing[0] ?? null });
+      if (method === "POST" && u.pathname === "/contacts/") { if (createStatus !== 200) return reply(createStatus, {}); held = { ...body, id: "ghl-new" }; return reply(201, { contact: held }); }
+      if (method === "POST" && u.pathname === "/conversations/messages") return reply(201, { messageId: "msg-1" });
+      if (method === "GET" && held && u.pathname === `/contacts/${held.id}`) return reply(200, { contact: held });
+      return reply(404, {});
+    }) as typeof fetch;
+    const again = async () => {
+      calls.length = 0;
+      await q(`UPDATE contacts SET ghl_contact_id=NULL WHERE id=$1`, [t.contactId]);
+      const [l] = await lead.readLeads(await lead.getLeadFollowupSettings(), { requestId: t.requestId, now: noon });
+      return real.sendLeadText({ lead: l, body: "Hello", stillDue: async () => true });
+    };
+    const linked = async () => (await q(`SELECT ghl_contact_id FROM contacts WHERE id=$1`, [t.contactId]))[0].ghl_contact_id;
+    const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+    try {
+      eq(await again(), { success: true, detail: "msg-1" }, "a new lead who agreed is texted while sync is off");
+      eq(writes(), ["POST /contacts/", "POST /conversations/messages"], "one contact, one text, nothing else");
+      eq(Object.keys(calls.find((c) => c.path === "/contacts/")!.body).sort(), ["companyName", "email", "firstName", "lastName", "locationId", "phone"], "only name, business, email and phone are copied; no tag");
+      eq(await linked(), "ghl-new", "the contact is linked");
+      existing = [{ id: "ghl-old", email: t.email }]; held = { id: "ghl-old", locationId: "loc1", phone: "+13055550199" };
+      eq(await again(), { success: true, detail: "msg-1" }, "someone already in HighLevel is texted");
+      eq([writes(), await linked()], [["POST /conversations/messages"], "ghl-old"], "and their record there is not changed");
+      held = { ...held, dnd: true };
+      eq([(await again()).success, writes()], [false, []], "a HighLevel opt-out still stops it");
+      existing = [{ id: "ghl-old", email: "someone-else@example.test" }];
+      eq([await again(), writes(), await linked()], [{ success: false, error: "lead_contact_needs_review" }, [], null], "a match on another email is left for a person");
+      existing = [{ id: "ghl-taken", email: t.email }];
+      const other = await makeLead(0.5); await q(`UPDATE contacts SET ghl_contact_id='ghl-taken' WHERE id=$1`, [other.contactId]);
+      eq([await again(), writes()], [{ success: false, error: "lead_contact_needs_review" }, []], "a HighLevel record that belongs to someone else is never used");
+      existing = []; createStatus = 400;
+      eq([await again(), writes()], [{ success: false, error: "lead_contact_http_400" }, ["POST /contacts/"]], "a refused contact means no text");
+      createStatus = 200;
+      await q(`UPDATE contacts SET record_class='test' WHERE id=$1`, [t.contactId]);
+      eq([(await again().catch(() => ({ success: false }))).success, writes()], [false, []], "a test record is never added");
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const k of ["GHL_PRIVATE_INTEGRATION_TOKEN", "GHL_API_KEY", "GHL_LOCATION_ID"]) delete process.env[k];
+    }
+    await cleanup();
+  }
+
+  // ── Education emails ──────────────────────────────────────────────────────
+  {
+    const { recordEmailTipsNotice } = await import("../server/services/email-tips-notice");
+    const { EMAIL_TIPS_NOTICE } = await import("../shared/email-tips-notice");
+    const on = { ...input, tipsEnabled: true, enabledAt: ago(80).toISOString(), tipsEnabledAt: ago(80).toISOString() };
+    await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, on);
+    const core = shared.LEAD_FOLLOWUP_STEPS.map((x) => x.key);
+    const told = async (days: number, tell = true) => {
+      const l = await makeLead(days); await settle(l.requestId, ...core);
+      if (tell) await recordEmailTipsNotice({ contactId: l.contactId, requestId: l.requestId, body: { email: l.email, emailNoticeId: EMAIL_TIPS_NOTICE.id } });
+      return l;
+    };
+    const yes = await told(17.1), no = await told(17.1, false), left = await told(17.1), sent = await told(17.1), late = await told(60);
+    eq(await next(yes.requestId), { kind: "send", step: "tip1", channel: "email" }, "a person told about tips is due the first one");
+    eq(await next(no.requestId), { kind: "stop", reason: "finished" }, "a person never told is finished");
+    await q(`UPDATE contacts SET unsubscribe_status='unsubscribed',opted_out_email=true WHERE id=$1`, [left.contactId]);
+    ok(["stop", "skip"].includes((await next(left.requestId)).kind), "an unsubscribe ends the tips");
+    await q(`INSERT INTO merchant_applications(contact_id) VALUES($1)`, [sent.contactId]);
+    eq((await next(sent.requestId)).kind, "stop", "an application ends them too");
+    const n0 = mail.length;
+    const pass = await lead.runLeadFollowupPass();
+    const out = mail.slice(n0).filter((m) => m.includes(`To: ${yes.email}`)).join("\n").replace(/=\r\n/g, "");
+    ok(out.includes("Subject: What are you actually paying to take cards?") && /unsubscribe/i.test(out), "the first tip went out with an unsubscribe link: " + JSON.stringify(pass));
+    eq(mail.slice(n0).filter((m) => [no, left, sent].some((l) => m.includes(`To: ${l.email}`))).length, 0, "and to nobody else");
+    eq(await touch(yes.contactId), ["sent"], "it counts toward the shared limit");
+    eq((await lead.runLeadFollowupPass()).sent, 0, "the next one waits its turn");
+    await lead.noteLeadMail({ ...reply, messageId: "reply-late", at: new Date(), classification: classify({ from: late.email }) });
+    eq(await next(late.requestId), { kind: "stop", reason: "replied" }, "an answer two months later is still noticed");
+    await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...on, tipsEnabled: false, tipsEnabledAt: null });
+    const first = await lead.saveLeadFollowupSettings({ ...input, tipsEnabled: true }, "t");
+    ok(Math.abs(Date.parse(first.tipsEnabledAt!) - Date.now()) < 5000 && first.enabledAt === on.enabledAt, "switching tips on starts them from now and leaves follow-up alone");
+    eq((await lead.saveLeadFollowupSettings({ ...input, tipsEnabled: true, responseMinutes: 20 }, "t")).tipsEnabledAt, first.tipsEnabledAt, "another change keeps that start");
+    await cleanup();
+  }
 
   // ── Uncertain sends ───────────────────────────────────────────────────────
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
@@ -310,7 +411,7 @@ try {
   eq((await call("admin", "PUT", "", { ...input, staffedStartHour: 18, staffedEndHour: 9 })).status, 400, "impossible hours are refused");
   eq((await call("admin", "PUT", "", { ...input, enabled: false })).body.settings.enabled, false, "an admin can turn it off");
   const words = (await call("manager", "GET", "/preview")).body;
-  ok(words.firstEmails.length === 10 && words.followUps.length === 7, "every message can be read before it is used");
+  ok(words.firstEmails.length === 10 && words.followUps.length === 17 && words.followUps.filter((m: any) => m.tip).length === 10, "every message can be read before it is used");
   eq((await call("admin", "POST", `/${u.requestId}/stop`)).status, 200, "one lead can be stopped");
   eq((await call("admin", "POST", "/not-an-id/stop")).status, 404, "an unknown lead is refused");
   web.close();

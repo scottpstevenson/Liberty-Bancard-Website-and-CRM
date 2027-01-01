@@ -22,7 +22,7 @@ interface Status {
 }
 interface Preview {
   firstEmails: Array<{ label: string; subject: string; body: string }>;
-  followUps: Array<{ day: number; channel: "email" | "sms"; subject?: string; body: string }>;
+  followUps: Array<{ tip: boolean; day: number; channel: "email" | "sms"; subject?: string; body: string }>;
 }
 interface Staff { id: string; name: string; email: string }
 
@@ -63,7 +63,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
   });
 
   const data = status.data;
-  const saved: LeadFollowupInput | null = data ? (({ enabledAt: _enabledAt, ...rest }) => rest)(data.settings) : null;
+  const saved: LeadFollowupInput | null = data ? (({ enabledAt: _enabledAt, tipsEnabledAt: _tipsEnabledAt, ...rest }) => rest)(data.settings) : null;
   const form = saved && { ...saved, ...edited };
   const set = (patch: Partial<LeadFollowupInput>) => setEdited((e) => ({ ...e, ...patch }));
   const missing = data ? [
@@ -103,6 +103,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
                   <legend className="sr-only">What is sent</legend>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-on" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v === true })} data-testid="checkbox-lead-followup" /><Label htmlFor="lf-on">Follow up with new website and Meta leads</Label></div>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-text" checked={form.textsEnabled} onCheckedChange={(v) => set({ textsEnabled: v === true })} /><Label htmlFor="lf-text">Also text leads who agreed to texts</Label></div>
+                  <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-tips" checked={form.tipsEnabled} onCheckedChange={(v) => set({ tipsEnabled: v === true })} data-testid="checkbox-lead-followup-tips" /><Label htmlFor="lf-tips">Then send ten education emails over six weeks to people told about our tips</Label></div>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-test" checked={form.testOnly} onCheckedChange={(v) => set({ testOnly: v === true })} data-testid="checkbox-lead-followup-test" /><Label htmlFor="lf-test">Test it on one person only</Label></div>
                   {form.testOnly && (
                     <div className="space-y-4 rounded-md border p-4" data-testid="lead-followup-test">
@@ -140,7 +141,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
               {words.isError ? <p role="alert" className="text-sm text-destructive">The messages could not be loaded.</p> : words.data && (
                 <div className="space-y-4 text-sm" data-testid="lead-followup-words">
                   {words.data.firstEmails.map((m) => <Message key={m.label} title={`First email: ${m.label}`} subject={m.subject} body={m.body} />)}
-                  {words.data.followUps.map((m) => <Message key={`${m.day}-${m.channel}`} title={`${m.day === 0 ? "Same day" : `Day ${m.day}`}, ${m.channel === "sms" ? "text" : "email"}`} subject={m.subject} body={m.body} />)}
+                  {words.data.followUps.map((m) => <Message key={`${m.day}-${m.channel}`} title={`${m.day === 0 ? "Same day" : `Day ${m.day}`}, ${m.tip ? "education email" : m.channel === "sms" ? "text" : "email"}`} subject={m.subject} body={m.body} />)}
                 </div>
               )}
             </details>
