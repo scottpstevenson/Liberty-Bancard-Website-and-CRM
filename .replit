@@ -169,6 +169,7 @@ BACKGROUND_JOB_PROFILE = "selective:enrichment,free-enrichment-lane,provider-liv
 GHL_BOOKING_CONFIRMATION_SMS_ENABLED = "true"
 LIBERTY_META_EXTRA_FORMS = '[{"id":"985175004526344","family":"PROCESSING"}]'
 LIBERTY_META_TEXT_FORMS = "985175004526344"
+META_CRM_PERMISSION_FORMS = '[{"form":"985175004526344","key":"liberty_meta_measurement_v1","from":"2027-01-01T13:42:07Z","version":"liberty-meta-choices-v1"}]'
 
 [userenv.development]
 GHL_BOOKING_CONFIRMATION_SMS_ENABLED = "false"
